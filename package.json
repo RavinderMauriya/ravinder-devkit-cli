@@ -1,0 +1,38 @@
+{
+  "name": "ravinder-devkit-cli",
+  "version": "0.1.0",
+  "description": "Ravinder DevKit (RDK) - Express backend boilerplate generator CLI",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "Ravinder Mauriya",
+  "bin": {
+    "rdk": "./bin/rdk.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests"
+  },
+  "keywords": [
+    "cli",
+    "express",
+    "mongoose",
+    "prisma",
+    "typescript",
+    "mvc",
+    "modular",
+    "mongodb",
+    "postgresql",
+    "generator",
+    "scaffold"
+  ]
+}

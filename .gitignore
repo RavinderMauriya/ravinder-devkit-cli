@@ -1,0 +1,14 @@
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.env
+.env.*
+!.env.example
+coverage/
+tests/mybed/
+.DS_Store
+tests/mybed
+AI_AGENT_GUARDRAILS.md
+RDK_PROJECT_BLUEPRINT.md
+Thumbs.db
