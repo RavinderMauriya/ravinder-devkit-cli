@@ -2,7 +2,6 @@
   "name": "ravinder-devkit-cli",
   "version": "0.1.0",
   "description": "Ravinder DevKit (RDK) - Express backend boilerplate generator CLI",
-  "private": true,
   "type": "module",
   "license": "Apache-2.0",
   "author": "Ravinder Mauriya",

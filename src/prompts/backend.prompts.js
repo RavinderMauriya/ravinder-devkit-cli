@@ -269,7 +269,7 @@ export async function promptBackendOptions(options = {}) {
             {
               key: "2",
               value: "typescript",
-              label: "TypeScript (ESM / NodeNext)",
+              label: "TypeScript (ESM / NodeNext, Prisma only)",
             },
           ];
 
@@ -307,6 +307,12 @@ export async function promptBackendOptions(options = {}) {
             { key: "1", value: "mongoose", label: "Mongoose (MongoDB)" },
             { key: "2", value: "prisma", label: "Prisma (PostgreSQL)" },
           ];
+
+    if (preselected.orm === null && language === "typescript") {
+      stdout.write(
+        "\nTypeScript currently supports Prisma only. Choose JavaScript to use Mongoose.\n"
+      );
+    }
 
     const orm =
       preselected.orm ??

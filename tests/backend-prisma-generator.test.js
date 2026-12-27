@@ -641,9 +641,33 @@ test("interactive Prisma prompt flows, partial flags, conflicts, and cancellatio
         database: "postgresql",
       }
     );
+    assert.match(outTs.read(), /TypeScript \(ESM \/ NodeNext, Prisma only\)/);
+    const tsNote =
+      "TypeScript currently supports Prisma only. Choose JavaScript to use Mongoose.";
+    const tsNoteIdx = outTs.read().indexOf(tsNote);
+    const ormPromptIdx = outTs.read().indexOf("Select ORM:");
+    assert.ok(tsNoteIdx !== -1 && ormPromptIdx !== -1 && tsNoteIdx < ormPromptIdx);
     assert.match(outTs.read(), /ORM:\s+Prisma 8/);
     assert.match(outTs.read(), /Database:\s+PostgreSQL/);
     assert.doesNotMatch(outTs.read(), /Mongoose \(MongoDB\)/);
+
+    // Modular + TypeScript + Prisma 7 shows the same TypeScript note before Select ORM
+    const outModTs = createMemoryOutput();
+    const inModTs = createMockInputStream(["mod-ts-p7", "2", "2", "1", "1", "1", "y"]);
+    const resModTs = await promptBackendOptions({
+      cwd: rootTemp,
+      stdin: inModTs,
+      stdout: outModTs.stream,
+    });
+    assert.equal(resModTs.confirmed, true);
+    assert.equal(resModTs.architecture, "modular");
+    assert.equal(resModTs.language, "typescript");
+    assert.equal(resModTs.orm, "prisma");
+    assert.equal(resModTs.prismaVersion, "7");
+    assert.match(outModTs.read(), /TypeScript \(ESM \/ NodeNext, Prisma only\)/);
+    const modTsNoteIdx = outModTs.read().indexOf(tsNote);
+    const modOrmIdx = outModTs.read().indexOf("Select ORM:");
+    assert.ok(modTsNoteIdx !== -1 && modOrmIdx !== -1 && modTsNoteIdx < modOrmIdx);
 
     // Modular + JavaScript + Prisma 7 + PostgreSQL
     const outMod = createMemoryOutput();
@@ -677,6 +701,7 @@ test("interactive Prisma prompt flows, partial flags, conflicts, and cancellatio
     assert.doesNotMatch(outPartial.read(), /Select architecture:/);
     assert.doesNotMatch(outPartial.read(), /Select language:/);
     assert.doesNotMatch(outPartial.read(), /Select ORM:/);
+    assert.doesNotMatch(outPartial.read(), /TypeScript currently supports Prisma only/);
     assert.doesNotMatch(outPartial.read(), /Select database:/);
     assert.match(outPartial.read(), /Select Prisma version:/);
 
