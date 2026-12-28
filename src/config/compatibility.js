@@ -5,6 +5,7 @@
 export const compatibility = Object.freeze({
   node: {
     minimum: ">=20.0.0",
+    frontendVite8Minimum: "^20.19.0 || >=22.12.0",
     backendMongooseMinimum: ">=20.19.0",
     backendMvcMongooseMinimum: ">=20.19.0",
     backendPrisma7Minimum: "^20.19.0 || ^22.12.0 || >=24.0.0",
@@ -116,6 +117,83 @@ export const compatibility = Object.freeze({
       packageName: "@prisma/orm-toolchain",
       version: "8.0.1",
       testedVersions: ["8.0.1"],
+    },
+    react: {
+      packageName: "react",
+      version: "19.3.1",
+      engines: { node: ">=0.10.0" },
+      testedVersions: ["19.3.1"],
+    },
+    reactDom: {
+      packageName: "react-dom",
+      version: "19.3.1",
+      peerDependencies: { react: "^19.3.1" },
+      testedVersions: ["19.3.1"],
+    },
+    vite: {
+      packageName: "vite",
+      version: "8.4.6",
+      engines: { node: "^20.19.0 || >=22.12.0" },
+      testedVersions: ["8.4.6"],
+    },
+    vitejsPluginReact: {
+      packageName: "@vitejs/plugin-react",
+      version: "6.4.0",
+      engines: { node: "^20.19.0 || >=22.12.0" },
+      peerDependencies: { vite: "^8.0.0" },
+      testedVersions: ["6.4.0"],
+    },
+    tailwindcss: {
+      packageName: "tailwindcss",
+      version: "4.3.5",
+      testedVersions: ["4.3.5"],
+    },
+    tailwindcssVite: {
+      packageName: "@tailwindcss/vite",
+      version: "4.3.5",
+      peerDependencies: { vite: "^5.2.0 || ^6 || ^7 || ^8" },
+      testedVersions: ["4.3.5"],
+    },
+    reactRouterDom: {
+      packageName: "react-router-dom",
+      version: "7.18.8",
+      engines: { node: ">=20.0.0" },
+      peerDependencies: { react: ">=18", "react-dom": ">=18" },
+      testedVersions: ["7.18.8"],
+    },
+    axios: {
+      packageName: "axios",
+      version: "1.23.0",
+      testedVersions: ["1.23.0"],
+    },
+    reduxToolkit: {
+      packageName: "@reduxjs/toolkit",
+      version: "2.17.0",
+      peerDependencies: {
+        react: "^16.9.0 || ^17.0.0 || ^18 || ^19",
+        "react-redux": "^7.2.1 || ^8.1.3 || ^9.0.0",
+      },
+      testedVersions: ["2.17.0"],
+    },
+    reactRedux: {
+      packageName: "react-redux",
+      version: "9.3.3",
+      peerDependencies: {
+        react: "^18.0 || ^19",
+      },
+      testedVersions: ["9.3.3"],
+    },
+    typesReact: {
+      packageName: "@types/react",
+      version: "19.3.4",
+      dependencies: { csstype: "^3.2.2" },
+      testedVersions: ["19.3.4"],
+    },
+    typesReactDom: {
+      packageName: "@types/react-dom",
+      version: "19.3.0",
+      peerDependencies: { "@types/react": "^19.3.0" },
+      testedVersions: ["19.3.0"],
     },
   },
 });

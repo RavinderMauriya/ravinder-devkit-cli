@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -70,6 +71,10 @@ test("displays root help and create help with exit code 0", async () => {
     assert.match(res.stdout, /create <type> \[project-name\]/);
     assert.match(
       res.stdout,
+      /React \+ Vite MVC & Modular application \(JavaScript and TypeScript, optional Tailwind CSS, Redux Toolkit, React Router, and Axios\)/
+    );
+    assert.match(
+      res.stdout,
       /Express MVC & Modular API server \(Mongoose\/MongoDB, Prisma 7\/8 PostgreSQL\)/
     );
   }
@@ -89,9 +94,13 @@ test("displays root help and create help with exit code 0", async () => {
     assert.match(res.stdout, /--skip-install/);
     assert.match(res.stdout, /--architecture/);
     assert.match(res.stdout, /--language/);
+    assert.match(res.stdout, /--styling/);
+    assert.match(res.stdout, /--state/);
     assert.match(res.stdout, /--orm/);
     assert.match(res.stdout, /--prisma-version/);
     assert.match(res.stdout, /--database/);
+    assert.match(res.stdout, /--router/);
+    assert.match(res.stdout, /--axios/);
   }
 });
 
@@ -106,17 +115,76 @@ test("displays package version with --version and -v", async () => {
   }
 });
 
-test("rejects unimplemented frontend honestly and generates backend MVC project with --yes --skip-install", async () => {
+test("generates frontend React MVC JS project (core and optional Router/Axios) and backend MVC project with --yes --skip-install", async () => {
   const tempDir = await createTestRunDir("rdk cli spaces ");
   try {
-    const frontendRes = await runCliProcess(["create", "frontend"], tempDir);
-    assert.equal(frontendRes.exitCode, 1);
-    assert.equal(frontendRes.stdout, "");
-    assert.match(frontendRes.stderr, /"frontend" is not implemented yet/i);
-    assert.match(frontendRes.stderr, /rdk create backend/);
+    const nonTtyFrontend = await runCliProcess(["create", "frontend"], tempDir);
+    assert.equal(nonTtyFrontend.exitCode, 1);
+    assert.equal(nonTtyFrontend.stdout, "");
+    assert.match(nonTtyFrontend.stderr, /Interactive prompts require a terminal/);
+    assert.match(nonTtyFrontend.stderr, /--yes/);
 
-    const entriesBeforeBackend = await fs.readdir(tempDir);
-    assert.deepEqual(entriesBeforeBackend, []);
+    const entriesBefore = await fs.readdir(tempDir);
+    assert.deepEqual(entriesBefore, []);
+
+    const frontendCoreRes = await runCliProcess(
+      ["create", "frontend", "my-ui", "--yes", "--skip-install"],
+      tempDir
+    );
+    assert.equal(frontendCoreRes.exitCode, 0, frontendCoreRes.stderr);
+    assert.equal(frontendCoreRes.stderr, "");
+    assert.match(frontendCoreRes.stdout, /Created 9 files/);
+    assert.match(frontendCoreRes.stdout, /Skipped dependency installation/);
+    assert.doesNotMatch(frontendCoreRes.stdout, /Review \.env/);
+
+    const frontendPkg = JSON.parse(
+      await fs.readFile(path.join(tempDir, "my-ui/package.json"), "utf8")
+    );
+    assert.equal(frontendPkg.name, "my-ui");
+    assert.equal(Object.hasOwn(frontendPkg.dependencies, "@reduxjs/toolkit"), false);
+    assert.equal(Object.hasOwn(frontendPkg.dependencies, "react-redux"), false);
+
+    const stateNoneRes = await runCliProcess(
+      [
+        "create",
+        "frontend",
+        "my-ui-none",
+        "--state",
+        "NONE",
+        "--yes",
+        "--skip-install",
+      ],
+      tempDir
+    );
+    assert.equal(stateNoneRes.exitCode, 0, stateNoneRes.stderr);
+    assert.match(stateNoneRes.stdout, /Created 9 files/);
+    const stateNonePkg = JSON.parse(
+      await fs.readFile(path.join(tempDir, "my-ui-none/package.json"), "utf8")
+    );
+    assert.deepEqual(Object.keys(stateNonePkg.dependencies), [
+      "react",
+      "react-dom",
+    ]);
+    await assert.rejects(() => fs.stat(path.join(tempDir, "my-ui/.env")), {
+      code: "ENOENT",
+    });
+
+    const frontendFullRes = await runCliProcess(
+      [
+        "create",
+        "frontend",
+        "my-ui-full",
+        "--router",
+        "--axios",
+        "--yes",
+        "--skip-install",
+      ],
+      tempDir
+    );
+    assert.equal(frontendFullRes.exitCode, 0, frontendFullRes.stderr);
+    assert.equal(frontendFullRes.stderr, "");
+    assert.match(frontendFullRes.stdout, /Created 16 files/);
+    assert.match(frontendFullRes.stdout, /Review \.env/);
 
     const backendRes = await runCliProcess(
       ["create", "backend", "my-api", "--yes", "--skip-install"],
@@ -129,8 +197,13 @@ test("rejects unimplemented frontend honestly and generates backend MVC project 
     assert.match(backendRes.stdout, /Review or edit \.env/);
     assert.doesNotMatch(backendRes.stdout, /cp \.env\.example \.env/);
 
-    const entriesAfterBackend = await fs.readdir(tempDir);
-    assert.deepEqual(entriesAfterBackend, ["my-api"]);
+    const entriesAfterBackend = (await fs.readdir(tempDir)).sort();
+    assert.deepEqual(entriesAfterBackend, [
+      "my-api",
+      "my-ui",
+      "my-ui-full",
+      "my-ui-none",
+    ]);
 
     const projectDir = path.join(tempDir, "my-api");
     const generatedPkg = JSON.parse(
@@ -340,20 +413,26 @@ test("handles empty project name, cased project type, and conflicting version fl
     assert.match(res.stderr, /Error:/);
   }
 
-  // General CLI flags (--yes, --skip-install) on unimplemented create frontend still exit 1 without claiming success.
+  // General CLI flags (--yes, --skip-install) work for create frontend; --skip-install without --yes fails non-TTY.
   const frontendTemp = await createTestRunDir("rdk-frontend-flags-");
   try {
-    for (const args of [
-      ["create", "frontend", "--yes"],
+    const skipWithoutYes = await runCliProcess(
       ["create", "frontend", "--skip-install"],
-      ["create", "frontend", "my-ui", "--yes", "--skip-install"],
-    ]) {
-      const res = await runCliProcess(args, frontendTemp);
-      assert.equal(res.exitCode, 1);
-      assert.equal(res.stdout, "");
-      assert.match(res.stderr, /"frontend" is not implemented yet/i);
-    }
-    assert.deepEqual(await fs.readdir(frontendTemp), []);
+      frontendTemp
+    );
+    assert.equal(skipWithoutYes.exitCode, 1);
+    assert.equal(skipWithoutYes.stdout, "");
+    assert.match(skipWithoutYes.stderr, /Interactive prompts require a terminal/);
+
+    const defaultYesRes = await runCliProcess(
+      ["create", "frontend", "--yes", "--skip-install"],
+      frontendTemp
+    );
+    assert.equal(defaultYesRes.exitCode, 0, defaultYesRes.stderr);
+    assert.match(defaultYesRes.stdout, /Generating my-frontend \(MVC \/ javascript\)/);
+    assert.match(defaultYesRes.stdout, /Created 9 files/);
+    assert.doesNotMatch(defaultYesRes.stdout, /Review \.env/);
+    assert.deepEqual(await fs.readdir(frontendTemp), ["my-frontend"]);
   } finally {
     await cleanupTestRunDir(frontendTemp);
   }
@@ -442,10 +521,200 @@ test("handles empty project name, cased project type, and conflicting version fl
     await cleanupTestRunDir(cliFixTemp);
   }
 
-  // Backend-specific flags are rejected cleanly on create frontend.
+  // Unsupported frontend combinations, backend-specific flags, and Phase 5 React Modular generation via CLI.
+  const badArchRes = await runCliProcess([
+    "create",
+    "frontend",
+    "--architecture",
+    "hexagonal",
+  ]);
+  assert.equal(badArchRes.exitCode, 1);
+  assert.equal(badArchRes.stdout, "");
+  assert.match(badArchRes.stderr, /Unsupported frontend architecture/i);
+
+  const modTemp = await createTestRunDir("rdk-cli-frontend-modular-");
+  try {
+    const modJsRes = await runCliProcess(
+      [
+        "create",
+        "frontend",
+        "mod-js",
+        "--architecture",
+        "modular",
+        "--yes",
+        "--skip-install",
+      ],
+      modTemp
+    );
+    assert.equal(modJsRes.exitCode, 0, modJsRes.stderr);
+    assert.equal(modJsRes.stderr, "");
+    assert.match(modJsRes.stdout, /Generating mod-js \(MODULAR \/ javascript\)/);
+    assert.match(modJsRes.stdout, /Created 9 files/);
+
+    const modTsFullRes = await runCliProcess(
+      [
+        "create",
+        "frontend",
+        "mod-ts-full",
+        "--architecture",
+        "MODULAR",
+        "--language",
+        "TypeScript",
+        "--router",
+        "--axios",
+        "--yes",
+        "--skip-install",
+      ],
+      modTemp
+    );
+    assert.equal(modTsFullRes.exitCode, 0, modTsFullRes.stderr);
+    assert.equal(modTsFullRes.stderr, "");
+    assert.match(
+      modTsFullRes.stdout,
+      /MODULAR \/ typescript \+ router \+ axios/
+    );
+    assert.match(modTsFullRes.stdout, /Created 19 files/);
+
+    const modTsPkg = JSON.parse(
+      await fs.readFile(path.join(modTemp, "mod-ts-full/package.json"), "utf8")
+    );
+    assert.equal(modTsPkg.scripts.typecheck, "tsc --noEmit");
+    assert.equal(Object.hasOwn(modTsPkg.devDependencies, "@types/node"), false);
+    assert.equal(Object.hasOwn(modTsPkg.dependencies, "axios"), true);
+    assert.equal(
+      Object.hasOwn(modTsPkg.dependencies, "react-router-dom"),
+      true
+    );
+
+    const twRes = await runCliProcess(
+      [
+        "create",
+        "frontend",
+        "tw-mod-ts-full",
+        "--architecture",
+        "modular",
+        "--language",
+        "TypeScript",
+        "--styling",
+        "Tailwind",
+        "--router",
+        "--axios",
+        "--yes",
+        "--skip-install",
+      ],
+      modTemp
+    );
+    assert.equal(twRes.exitCode, 0, twRes.stderr);
+    assert.match(
+      twRes.stdout,
+      /MODULAR \/ typescript \+ tailwind \+ router \+ axios/
+    );
+    assert.match(twRes.stdout, /Created 19 files/);
+    const twPkg = JSON.parse(
+      await fs.readFile(
+        path.join(modTemp, "tw-mod-ts-full/package.json"),
+        "utf8"
+      )
+    );
+    assert.equal(twPkg.devDependencies["@tailwindcss/vite"], "4.3.5");
+    assert.equal(twPkg.devDependencies.tailwindcss, "4.3.5");
+    assert.match(
+      await fs.readFile(
+        path.join(modTemp, "tw-mod-ts-full/vite.config.js"),
+        "utf8"
+      ),
+      /@tailwindcss\/vite/
+    );
+    assert.match(
+      await fs.readFile(
+        path.join(modTemp, "tw-mod-ts-full/src/index.css"),
+        "utf8"
+      ),
+      /^@import "tailwindcss";/
+    );
+
+    const modReduxRes = await runCliProcess(
+      [
+        "create",
+        "frontend",
+        "redux-mod-ts-full",
+        "--architecture",
+        "modular",
+        "--language",
+        "typescript",
+        "--styling",
+        "tailwind",
+        "--state",
+        "redux",
+        "--router",
+        "--axios",
+        "--yes",
+        "--skip-install",
+      ],
+      modTemp
+    );
+    assert.equal(modReduxRes.exitCode, 0, modReduxRes.stderr);
+    assert.match(
+      modReduxRes.stdout,
+      /MODULAR \/ typescript \+ tailwind \+ redux \+ router \+ axios/
+    );
+    assert.match(modReduxRes.stdout, /Created 21 files/);
+    const modReduxPkg = JSON.parse(
+      await fs.readFile(
+        path.join(modTemp, "redux-mod-ts-full/package.json"),
+        "utf8"
+      )
+    );
+    assert.equal(modReduxPkg.dependencies["@reduxjs/toolkit"], "2.17.0");
+    assert.equal(modReduxPkg.dependencies["react-redux"], "9.3.3");
+    assert.equal(
+      (await fs.stat(path.join(modTemp, "redux-mod-ts-full/src/shared/store.ts"))).isFile(),
+      true
+    );
+    assert.equal(
+      (await fs.stat(path.join(modTemp, "redux-mod-ts-full/src/modules/counter/counterSlice.ts"))).isFile(),
+      true
+    );
+  } finally {
+    await cleanupTestRunDir(modTemp);
+  }
+
+  const tsTemp = await createTestRunDir("rdk-cli-frontend-ts-");
+  try {
+    const tsRes = await runCliProcess(
+      [
+        "create",
+        "frontend",
+        "ts-ui-full",
+        "--language",
+        "TypeScript",
+        "--router",
+        "--axios",
+        "--yes",
+        "--skip-install",
+      ],
+      tsTemp
+    );
+    assert.equal(tsRes.exitCode, 0, tsRes.stderr);
+    assert.equal(tsRes.stderr, "");
+    assert.match(tsRes.stdout, /MVC \/ typescript \+ router \+ axios/);
+    assert.match(tsRes.stdout, /Created 18 files/);
+
+    const tsPkg = JSON.parse(
+      await fs.readFile(path.join(tsTemp, "ts-ui-full/package.json"), "utf8")
+    );
+    assert.equal(tsPkg.name, "ts-ui-full");
+    assert.equal(tsPkg.scripts.typecheck, "tsc --noEmit");
+    assert.equal(tsPkg.scripts.build, "tsc --noEmit && vite build");
+    assert.equal(tsPkg.devDependencies.typescript, "6.0.3");
+    assert.equal(Object.hasOwn(tsPkg.devDependencies, "@types/node"), false);
+    assert.equal(Object.hasOwn(tsPkg.dependencies, "axios"), true);
+    assert.equal(Object.hasOwn(tsPkg.dependencies, "react-router-dom"), true);
+  } finally {
+    await cleanupTestRunDir(tsTemp);
+  }
+
   for (const args of [
-    ["create", "frontend", "--architecture", "modular"],
-    ["create", "frontend", "--language", "typescript"],
     ["create", "frontend", "--orm", "prisma"],
     ["create", "frontend", "--prisma-version", "8"],
     ["create", "frontend", "--database", "postgresql"],
@@ -453,8 +722,42 @@ test("handles empty project name, cased project type, and conflicting version fl
     const res = await runCliProcess(args);
     assert.equal(res.exitCode, 1);
     assert.equal(res.stdout, "");
-    assert.match(res.stderr, /not supported for "frontend" yet/);
+    assert.match(res.stderr, /not supported for "frontend"/);
   }
+
+  const badStateRes = await runCliProcess([
+    "create",
+    "frontend",
+    "--state",
+    "zustand",
+    "--yes",
+  ]);
+  assert.equal(badStateRes.exitCode, 1);
+  assert.equal(badStateRes.stdout, "");
+  assert.match(badStateRes.stderr, /Unsupported frontend state/i);
+
+  for (const args of [
+    ["create", "backend", "my-api", "--styling", "tailwind", "--yes"],
+    ["create", "backend", "my-api", "--state", "redux", "--yes"],
+    ["create", "backend", "my-api", "--router", "--yes"],
+    ["create", "backend", "my-api", "--axios", "--yes"],
+  ]) {
+    const res = await runCliProcess(args);
+    assert.equal(res.exitCode, 1);
+    assert.equal(res.stdout, "");
+    assert.match(res.stderr, /Frontend option.*not supported for "backend"/);
+  }
+
+  const fullstackReduxRes = await runCliProcess([
+    "create",
+    "fullstack",
+    "my-app",
+    "--state",
+    "redux",
+  ]);
+  assert.equal(fullstackReduxRes.exitCode, 1);
+  assert.equal(fullstackReduxRes.stdout, "");
+  assert.match(fullstackReduxRes.stderr, /planned for a future phase/i);
 
   for (const args of [
     ["create", "backend", "my-api", "--architecture", "invalid", "--yes"],
@@ -631,5 +934,57 @@ test("runCli handles unexpected errors and gates stack traces behind RDK_DEBUG=1
     } else {
       process.env.RDK_DEBUG = previousDebug;
     }
+  }
+});
+
+test("interactive frontend CLI prompts support Redux state selection and default none", async () => {
+  const tempDir = await createTestRunDir("rdk-cli-redux-prompt-");
+  try {
+    let stdoutText = "";
+    const stdin = Readable.from(["1\n", "1\n", "1\n", "2\n", "n\n", "n\n", "n\n"]);
+    Object.defineProperty(stdin, "isTTY", { value: true });
+
+    const code = await runCli(["create", "frontend", "prompt-redux-ui"], {
+      cwd: tempDir,
+      io: {
+        stdin,
+        stdout: {
+          write(chunk) {
+            stdoutText += String(chunk);
+          },
+        },
+        stderr: { write() {} },
+      },
+    });
+
+    assert.equal(code, 0);
+    assert.match(stdoutText, /Select state management:/);
+    assert.match(stdoutText, /1\) None \(local React state\)/);
+    assert.match(stdoutText, /2\) Redux Toolkit/);
+    assert.match(stdoutText, /State:\s+redux/);
+    assert.match(stdoutText, /Project creation cancelled\./);
+
+    let defaultStdout = "";
+    const defaultStdin = Readable.from(["", "", "", "", "", "", "n"].map((l) => `${l}\n`));
+    Object.defineProperty(defaultStdin, "isTTY", { value: true });
+
+    const defaultCode = await runCli(["create", "frontend", "prompt-default-ui"], {
+      cwd: tempDir,
+      io: {
+        stdin: defaultStdin,
+        stdout: {
+          write(chunk) {
+            defaultStdout += String(chunk);
+          },
+        },
+        stderr: { write() {} },
+      },
+    });
+
+    assert.equal(defaultCode, 0);
+    assert.match(defaultStdout, /State:\s+none/);
+    assert.match(defaultStdout, /Project creation cancelled\./);
+  } finally {
+    await cleanupTestRunDir(tempDir);
   }
 });

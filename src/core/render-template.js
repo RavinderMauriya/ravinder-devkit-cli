@@ -14,7 +14,8 @@ const TEMPLATED_BASENAMES = new Set([
  * @returns {boolean}
  */
 export function shouldRenderTemplate(templateRelativePath) {
-  return TEMPLATED_BASENAMES.has(path.posix.basename(templateRelativePath));
+  const basename = path.posix.basename(templateRelativePath);
+  return TEMPLATED_BASENAMES.has(basename) || basename.endsWith(".tmpl");
 }
 
 /**
@@ -29,6 +30,9 @@ export function resolveTargetRelativePath(templateRelativePath) {
   }
   if (templateRelativePath === "env.tmpl") {
     return ".env";
+  }
+  if (templateRelativePath.endsWith(".tmpl")) {
+    return templateRelativePath.slice(0, -".tmpl".length);
   }
 
   return templateRelativePath;

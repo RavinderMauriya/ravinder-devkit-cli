@@ -251,13 +251,14 @@ async function commitIntoExistingEmptyDirectory({
 }
 
 /**
- * Generate a project safely from templateDir into baseDir/projectName using staging + atomic/exclusive commit.
+ * Generate a project safely from templateDir (and optional override directories) into baseDir/projectName using staging + atomic/exclusive commit.
  *
- * @param {{ templateDir: string, baseDir: string, projectName: string, variables?: Record<string, string>, _testHooks?: { afterStage?: (info: { stagingDir: string, targetDir: string }) => Promise<void> | void, copyFileImpl?: typeof fs.copyFile, mkdirImpl?: typeof fs.mkdir, renameImpl?: typeof fs.rename, rmImpl?: typeof fs.rm } }} options
+ * @param {{ templateDir: string, extraTemplateDirs?: string[], baseDir: string, projectName: string, variables?: Record<string, string>, _testHooks?: { afterStage?: (info: { stagingDir: string, targetDir: string }) => Promise<void> | void, copyFileImpl?: typeof fs.copyFile, mkdirImpl?: typeof fs.mkdir, renameImpl?: typeof fs.rename, rmImpl?: typeof fs.rm } }} options
  * @returns {Promise<{ baseDir: string, targetDir: string, files: string[] }>}
  */
 export async function generateProjectFromTemplate({
   templateDir,
+  extraTemplateDirs = [],
   baseDir,
   projectName,
   variables = {},
@@ -265,7 +266,18 @@ export async function generateProjectFromTemplate({
 }) {
   const safeName = validateProjectName(projectName);
   const destination = await ensureSafeDestination(baseDir, safeName);
-  const fileEntries = await collectTemplateFiles(templateDir);
+
+  const entryMap = new Map();
+  for (const dir of [templateDir, ...extraTemplateDirs]) {
+    const dirEntries = await collectTemplateFiles(dir);
+    for (const entry of dirEntries) {
+      entryMap.set(entry.targetRelativePath, entry);
+    }
+  }
+
+  const fileEntries = [...entryMap.values()].sort((a, b) =>
+    a.targetRelativePath.localeCompare(b.targetRelativePath)
+  );
 
   const stagingDir = await fs.mkdtemp(
     path.join(destination.baseDir, ".rdk-stage-")

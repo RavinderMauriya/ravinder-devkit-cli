@@ -1,10 +1,22 @@
 {
   "name": "ravinder-devkit-cli",
-  "version": "0.1.0",
-  "description": "Ravinder DevKit (RDK) - Express backend boilerplate generator CLI",
+  "version": "0.2.0-beta",
+  "description": "Ravinder DevKit (RDK) - Express backend and React + Vite frontend boilerplate generator CLI",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Ravinder Mauriya",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RavinderMauriya/ravinder-devkit-cli.git"
+  },
+  "homepage": "https://github.com/RavinderMauriya/ravinder-devkit-cli#readme",
+  "bugs": {
+    "url": "https://github.com/RavinderMauriya/ravinder-devkit-cli/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
   "bin": {
     "rdk": "./bin/rdk.js"
   },
@@ -26,7 +38,11 @@
     "express",
     "mongoose",
     "prisma",
+    "react",
+    "vite",
     "typescript",
+    "tailwindcss",
+    "redux-toolkit",
     "mvc",
     "modular",
     "mongodb",

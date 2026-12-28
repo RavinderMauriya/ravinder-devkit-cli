@@ -2,9 +2,12 @@ import { installDependencies } from "../core/install-dependencies.js";
 import {
   validateBackendOptions,
   validateCreateCommandArgs,
+  validateFrontendOptions,
 } from "../core/validate-options.js";
 import { generateBackendProject } from "../generators/backend.generator.js";
+import { generateFrontendProject } from "../generators/frontend.generator.js";
 import { promptBackendOptions } from "../prompts/backend.prompts.js";
+import { promptFrontendOptions } from "../prompts/frontend.prompts.js";
 import { CliError } from "../utils/errors.js";
 
 /**
@@ -18,17 +21,21 @@ export function getCreateHelpText() {
     "  rdk create <type> [project-name] [options]",
     "",
     "Arguments:",
-    "  <type>          Project type: backend (implemented), frontend (not implemented yet), fullstack (not implemented yet)",
+    "  <type>          Project type: backend (implemented), frontend (implemented - React MVC & Modular JS/TS), fullstack (not implemented yet)",
     "  [project-name]  Optional lowercase folder/package name (for example: my-api)",
     "",
     "Options:",
     "  -y, --yes                   Skip interactive prompts and use defaults (required in non-TTY)",
     "  --skip-install              Generate files without running npm install",
-    "  --architecture <type>       Backend architecture: mvc (default) or modular",
-    "  --language <lang>           Backend language: javascript (default) or typescript (Prisma only)",
+    "  --architecture <type>       Architecture: mvc (default) or modular",
+    "  --language <lang>           Language: javascript (default) or typescript (frontend & backend Prisma)",
+    "  --styling <style>           Frontend styling: plain (default) or tailwind",
+    "  --state <mode>              Frontend state management: none (default) or redux",
     "  --orm <orm>                 Backend ORM: mongoose (default) or prisma",
     "  --prisma-version <version>  Prisma version: 7 or 8 (required when --orm prisma)",
     "  --database <db>             Backend database: mongodb (Mongoose) or postgresql (Prisma)",
+    "  --router                    Include React Router in frontend projects (default off)",
+    "  --axios                     Include Axios API client in frontend projects (default off)",
     "  -h, --help                  Show help for the create command",
     "",
     "Project name rules:",
@@ -36,6 +43,11 @@ export function getCreateHelpText() {
     '  - Must start and end with a letter or number (no spaces, paths, or "..")',
     "",
     "Examples:",
+    "  npx rdk create frontend",
+    "  npx rdk create frontend my-frontend --yes",
+    "  npx rdk create frontend my-frontend --architecture modular --styling tailwind --yes",
+    "  npx rdk create frontend my-frontend --state redux --yes",
+    "  npx rdk create frontend my-frontend --language typescript --router --axios --yes --skip-install",
     "  npx rdk create backend",
     "  npx rdk create backend my-api --yes",
     "  npx rdk create backend my-api --architecture modular --yes",
@@ -76,6 +88,71 @@ function printNextSteps({
   logger.plain(`Project path: ${targetDir}`);
 }
 
+function printFrontendNextSteps({
+  logger,
+  projectName,
+  targetDir,
+  dependenciesInstalled,
+  axios = false,
+}) {
+  logger.plain("");
+  logger.plain("Next steps:");
+  logger.plain(`  cd ${projectName}`);
+  if (!dependenciesInstalled) {
+    logger.plain("  npm install");
+  }
+  if (axios) {
+    logger.plain(
+      "  # Review .env if needed (VITE_API_BASE_URL for Axios requests)"
+    );
+  }
+  logger.plain("  npm run dev");
+  logger.plain("");
+  logger.plain(`Project path: ${targetDir}`);
+}
+
+function collectFrontendOnlyFlags(flags = {}) {
+  const unsupported = [];
+  if (flags.styling !== undefined) {
+    unsupported.push("--styling");
+  }
+  if (flags.state !== undefined) {
+    unsupported.push("--state");
+  }
+  if (flags.router !== undefined) {
+    unsupported.push("--router");
+  }
+  if (flags.axios !== undefined) {
+    unsupported.push("--axios");
+  }
+  return unsupported;
+}
+
+function collectBackendDatabaseFlags(flags = {}) {
+  const unsupported = [];
+  if (flags.orm !== undefined) {
+    unsupported.push("--orm");
+  }
+  if (flags.prismaVersion !== undefined) {
+    unsupported.push("--prisma-version");
+  }
+  if (flags.database !== undefined) {
+    unsupported.push("--database");
+  }
+  return unsupported;
+}
+
+function collectBackendOnlyFlags(flags = {}) {
+  const unsupported = [];
+  if (flags.architecture !== undefined) {
+    unsupported.push("--architecture");
+  }
+  if (flags.language !== undefined) {
+    unsupported.push("--language");
+  }
+  return [...unsupported, ...collectBackendDatabaseFlags(flags)];
+}
+
 async function handleBackendCreate(args, context) {
   const {
     flags = { yes: false, skipInstall: false },
@@ -85,6 +162,16 @@ async function handleBackendCreate(args, context) {
     stdout = process.stdout,
     installRunner,
   } = context;
+
+  const unsupportedFrontendFlags = collectFrontendOnlyFlags(flags);
+  if (unsupportedFrontendFlags.length > 0) {
+    throw new CliError(
+      `Frontend option(s) ${unsupportedFrontendFlags.join(", ")} are not supported for "backend".`,
+      {
+        hint: 'Run "rdk create frontend" to use frontend-specific options.',
+      }
+    );
+  }
 
   const extraArgs = args.slice(2);
   if (extraArgs.length > 0) {
@@ -204,11 +291,184 @@ async function handleBackendCreate(args, context) {
   return 0;
 }
 
+async function handleFrontendCreate(args, context) {
+  const {
+    flags = { yes: false, skipInstall: false },
+    cwd = process.cwd(),
+    logger,
+    stdin = process.stdin,
+    stdout = process.stdout,
+    installRunner,
+  } = context;
+
+  const unsupportedBackendFlags = collectBackendDatabaseFlags(flags);
+  if (unsupportedBackendFlags.length > 0) {
+    throw new CliError(
+      `Backend option(s) ${unsupportedBackendFlags.join(", ")} are not supported for "frontend".`,
+      {
+        hint: 'Run "rdk create backend" to configure backend database or ORM options.',
+      }
+    );
+  }
+
+  const extraArgs = args.slice(2);
+  if (extraArgs.length > 0) {
+    await validateCreateCommandArgs(args, cwd);
+  }
+
+  const initialProjectName = args[1];
+  if (!flags.yes) {
+    if (
+      flags.architecture !== undefined ||
+      flags.language !== undefined ||
+      flags.styling !== undefined ||
+      flags.state !== undefined ||
+      flags.router !== undefined ||
+      flags.axios !== undefined
+    ) {
+      validateFrontendOptions({
+        architecture: flags.architecture,
+        language: flags.language,
+        styling: flags.styling,
+        state: flags.state,
+        router: flags.router,
+        axios: flags.axios,
+      });
+    }
+
+    if (initialProjectName !== undefined) {
+      await validateCreateCommandArgs(["frontend", initialProjectName], cwd);
+    }
+  }
+
+  let selection;
+
+  if (flags.yes) {
+    const validatedOptions = validateFrontendOptions({
+      architecture: flags.architecture,
+      language: flags.language,
+      styling: flags.styling,
+      state: flags.state,
+      router: flags.router,
+      axios: flags.axios,
+    });
+    const projectName = initialProjectName ?? "my-frontend";
+    await validateCreateCommandArgs(["frontend", projectName], cwd);
+    selection = {
+      confirmed: true,
+      projectName,
+      ...validatedOptions,
+    };
+  } else {
+    if (!stdin?.isTTY) {
+      throw new CliError(
+        'Interactive prompts require a terminal (TTY). Pass "--yes" to use documented defaults.',
+        {
+          hint: 'Example: "rdk create frontend my-frontend --yes".',
+        }
+      );
+    }
+
+    selection = await promptFrontendOptions({
+      initialProjectName: initialProjectName ?? null,
+      initialArchitecture: flags.architecture ?? null,
+      initialLanguage: flags.language ?? null,
+      initialStyling: flags.styling ?? null,
+      initialState: flags.state ?? null,
+      initialRouter: flags.router ?? null,
+      initialAxios: flags.axios ?? null,
+      cwd,
+      stdin,
+      stdout,
+    });
+
+    if (!selection.confirmed) {
+      logger.info("Project creation cancelled.");
+      return 0;
+    }
+  }
+
+  const optionalParts = [];
+  if (selection.styling === "tailwind") {
+    optionalParts.push("tailwind");
+  }
+  if (selection.state === "redux") {
+    optionalParts.push("redux");
+  }
+  if (selection.router) {
+    optionalParts.push("router");
+  }
+  if (selection.axios) {
+    optionalParts.push("axios");
+  }
+  const optionalSuffix =
+    optionalParts.length > 0 ? ` + ${optionalParts.join(" + ")}` : "";
+
+  logger.plain("");
+  logger.info(
+    `Generating ${selection.projectName} (${selection.architecture.toUpperCase()} / ${selection.language}${optionalSuffix})...`
+  );
+
+  const generated = await generateFrontendProject({
+    projectName: selection.projectName,
+    architecture: selection.architecture,
+    language: selection.language,
+    styling: selection.styling,
+    state: selection.state,
+    router: selection.router,
+    axios: selection.axios,
+    cwd,
+  });
+
+  logger.success(
+    `Created ${generated.files.length} files in ${generated.targetDir}`
+  );
+
+  if (flags.skipInstall) {
+    logger.info("Skipped dependency installation (--skip-install).");
+    printFrontendNextSteps({
+      logger,
+      projectName: generated.projectName,
+      targetDir: generated.targetDir,
+      dependenciesInstalled: false,
+      axios: selection.axios,
+    });
+    return 0;
+  }
+
+  logger.info("Installing dependencies with npm...");
+  const installResult = await installDependencies(generated.targetDir, {
+    runner: installRunner,
+  });
+
+  if (!installResult.ok) {
+    logger.warn(
+      "Project files were preserved, but dependency installation failed."
+    );
+    logger.error(
+      installResult.error,
+      `Run "npm install" inside "${generated.targetDir}" to complete installation.`
+    );
+    return 1;
+  }
+
+  logger.success("Dependencies installed successfully.");
+  printFrontendNextSteps({
+    logger,
+    projectName: generated.projectName,
+    targetDir: generated.targetDir,
+    dependenciesInstalled: true,
+    axios: selection.axios,
+  });
+
+  return 0;
+}
+
 /**
  * Execute the `rdk create` command.
  *
  * @param {string[]} args
- * @param {{ help?: boolean, flags?: { yes: boolean, skipInstall: boolean, architecture?: string, language?: string, orm?: string, prismaVersion?: string, database?: string }, cwd?: string, logger: ReturnType<import("../utils/logger.js").createLogger>, stdin?: NodeJS.ReadableStream, stdout?: { write: (chunk: string) => unknown }, installRunner?: (targetDir: string) => Promise<void> }} context
+ * @param {{ help?: boolean, flags?: { yes: boolean, skipInstall: boolean, architecture?: string, language?: string, styling?: string, state?: string, orm?: string, prismaVersion?: string, database?: string, router?: boolean, axios?: boolean }, cwd?: string, logger: ReturnType<import("../utils/logger.js").createLogger>, stdin?: NodeJS.ReadableStream, stdout?: { write: (chunk: string) => unknown }, installRunner?: (targetDir: string) => Promise<void> }} context
  * @returns {Promise<number>}
  */
 export async function handleCreateCommand(args, context) {
@@ -223,29 +483,21 @@ export async function handleCreateCommand(args, context) {
     return await handleBackendCreate(args, context);
   }
 
-  const validated = await validateCreateCommandArgs(args, cwd);
-  const unsupportedBackendFlags = [];
-  if (context.flags?.architecture !== undefined) {
-    unsupportedBackendFlags.push("--architecture");
-  }
-  if (context.flags?.language !== undefined) {
-    unsupportedBackendFlags.push("--language");
-  }
-  if (context.flags?.orm !== undefined) {
-    unsupportedBackendFlags.push("--orm");
-  }
-  if (context.flags?.prismaVersion !== undefined) {
-    unsupportedBackendFlags.push("--prisma-version");
-  }
-  if (context.flags?.database !== undefined) {
-    unsupportedBackendFlags.push("--database");
+  if (args[0] === "frontend") {
+    return await handleFrontendCreate(args, context);
   }
 
-  if (unsupportedBackendFlags.length > 0) {
+  const validated = await validateCreateCommandArgs(args, cwd);
+  const unsupportedOptionFlags = [
+    ...collectBackendOnlyFlags(context.flags),
+    ...collectFrontendOnlyFlags(context.flags),
+  ];
+
+  if (unsupportedOptionFlags.length > 0) {
     throw new CliError(
-      `Backend option(s) ${unsupportedBackendFlags.join(", ")} are not supported for "${validated.type}" yet.`,
+      `Option(s) ${unsupportedOptionFlags.join(", ")} are not supported for "${validated.type}" yet.`,
       {
-        hint: `Run "rdk create backend" to use backend-specific options.`,
+        hint: 'Run "rdk create frontend" or "rdk create backend" to use type-specific options.',
       }
     );
   }
@@ -253,7 +505,7 @@ export async function handleCreateCommand(args, context) {
   throw new CliError(
     `Project type "${validated.type}" is not implemented yet (planned for a future phase).`,
     {
-      hint: 'Currently only "rdk create backend" is implemented (for example: rdk create backend my-api --yes).',
+      hint: 'Implemented project types: "frontend" (React MVC & Modular JS/TS) and "backend" (Express). Run "rdk create --help" for details.',
       exitCode: 1,
     }
   );

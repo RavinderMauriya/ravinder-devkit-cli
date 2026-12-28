@@ -303,3 +303,180 @@ export function getBackendTemplateConfig(options = {}) {
 
   return BACKEND_TEMPLATES[key];
 }
+
+function sortPackageMap(record) {
+  return Object.freeze(
+    Object.fromEntries(
+      Object.entries(record).sort(([a], [b]) => a.localeCompare(b))
+    )
+  );
+}
+
+const FRONTEND_JS_SCRIPTS = Object.freeze({
+  dev: "vite",
+  build: "vite build",
+  preview: "vite preview",
+});
+
+const FRONTEND_TS_SCRIPTS = Object.freeze({
+  dev: "vite",
+  typecheck: "tsc --noEmit",
+  build: "tsc --noEmit && vite build",
+  preview: "vite preview",
+});
+
+const FRONTEND_JS_DEV_DEPS = Object.freeze({
+  "@vitejs/plugin-react": compatibility.packages.vitejsPluginReact.version,
+  vite: compatibility.packages.vite.version,
+});
+
+const FRONTEND_TS_DEV_DEPS = sortPackageMap({
+  "@types/react": compatibility.packages.typesReact.version,
+  "@types/react-dom": compatibility.packages.typesReactDom.version,
+  "@vitejs/plugin-react": compatibility.packages.vitejsPluginReact.version,
+  typescript: compatibility.packages.typescript.version,
+  vite: compatibility.packages.vite.version,
+});
+
+const SUPPORTED_FRONTEND_ARCHITECTURES = Object.freeze(["mvc", "modular"]);
+const SUPPORTED_FRONTEND_STYLINGS = Object.freeze(["plain", "tailwind"]);
+const SUPPORTED_FRONTEND_STATES = Object.freeze(["none", "redux"]);
+
+/**
+ * Look up the verified template configuration for a React frontend option combination.
+ *
+ * @param {{ architecture?: string, language?: string, styling?: string, state?: string, router?: boolean, axios?: boolean }} [options]
+ * @returns {{ architecture: string, language: string, styling: string, state: string, router: boolean, axios: boolean, templateSubdir: string, optionSubdirs: readonly string[], nodeEngine: string, dependencies: Record<string, string>, devDependencies: Record<string, string>, scripts: Record<string, string> }}
+ */
+export function getFrontendTemplateConfig(options = {}) {
+  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    throw new CliError(
+      "Template configuration options must be provided as an object."
+    );
+  }
+
+  const {
+    architecture = "mvc",
+    language = "javascript",
+    styling = "plain",
+    state = "none",
+    router = false,
+    axios = false,
+  } = options;
+
+  if (!SUPPORTED_FRONTEND_ARCHITECTURES.includes(architecture)) {
+    throw new CliError(
+      `Unsupported frontend architecture "${String(architecture)}".`,
+      {
+        hint: 'Supported frontend architectures: "mvc" and "modular".',
+      }
+    );
+  }
+
+  if (language !== "javascript" && language !== "typescript") {
+    throw new CliError(
+      `Unsupported frontend language "${String(language)}".`,
+      {
+        hint: 'Supported frontend languages: "javascript" and "typescript".',
+      }
+    );
+  }
+
+  if (!SUPPORTED_FRONTEND_STYLINGS.includes(styling)) {
+    throw new CliError(
+      `Unsupported frontend styling "${String(styling)}".`,
+      {
+        hint: 'Supported frontend styling options: "plain" and "tailwind".',
+      }
+    );
+  }
+
+  if (!SUPPORTED_FRONTEND_STATES.includes(state)) {
+    throw new CliError(
+      `Unsupported frontend state "${String(state)}".`,
+      {
+        hint: 'Supported frontend state options: "none" and "redux".',
+      }
+    );
+  }
+
+  if (typeof router !== "boolean" || typeof axios !== "boolean") {
+    throw new CliError(
+      'Frontend options "router" and "axios" must be booleans.'
+    );
+  }
+
+  const isTs = language === "typescript";
+  const langDir = isTs ? "ts" : "js";
+
+  const dependencies = {
+    react: compatibility.packages.react.version,
+    "react-dom": compatibility.packages.reactDom.version,
+  };
+
+  if (router) {
+    dependencies["react-router-dom"] =
+      compatibility.packages.reactRouterDom.version;
+  }
+  if (axios) {
+    dependencies.axios = compatibility.packages.axios.version;
+  }
+  if (state === "redux") {
+    dependencies["@reduxjs/toolkit"] =
+      compatibility.packages.reduxToolkit.version;
+    dependencies["react-redux"] = compatibility.packages.reactRedux.version;
+  }
+
+  const baseDevDependencies = isTs
+    ? FRONTEND_TS_DEV_DEPS
+    : FRONTEND_JS_DEV_DEPS;
+  const devDependencies =
+    styling === "tailwind"
+      ? sortPackageMap({
+          ...baseDevDependencies,
+          "@tailwindcss/vite": compatibility.packages.tailwindcssVite.version,
+          tailwindcss: compatibility.packages.tailwindcss.version,
+        })
+      : baseDevDependencies;
+
+  const optionSubdirs = [];
+  if (architecture === "mvc") {
+    if (router) {
+      optionSubdirs.push(`frontend/mvc/${langDir}-router`);
+    }
+    if (axios) {
+      optionSubdirs.push(`frontend/mvc/${langDir}-axios`);
+    }
+    if (state === "redux") {
+      optionSubdirs.push(`frontend/mvc/${langDir}-redux`);
+    }
+  } else {
+    if (axios) {
+      optionSubdirs.push(`frontend/modular/${langDir}-axios`);
+    }
+    if (router) {
+      optionSubdirs.push(`frontend/modular/${langDir}-router`);
+    }
+    if (router && axios) {
+      optionSubdirs.push(`frontend/modular/${langDir}-router-axios`);
+    }
+    if (state === "redux") {
+      optionSubdirs.push(`frontend/modular/${langDir}-redux`);
+    }
+  }
+
+  return Object.freeze({
+    architecture,
+    language,
+    styling,
+    state,
+    router,
+    axios,
+    templateSubdir: `frontend/${architecture}/${langDir}`,
+    optionSubdirs: Object.freeze(optionSubdirs),
+    nodeEngine: compatibility.node.frontendVite8Minimum,
+    dependencies: sortPackageMap(dependencies),
+    devDependencies,
+    scripts: isTs ? FRONTEND_TS_SCRIPTS : FRONTEND_JS_SCRIPTS,
+  });
+}

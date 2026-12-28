@@ -410,3 +410,99 @@ test("normalizes supported enum option values and surfaces clear errors for lead
       /requires a value|argument is ambiguous/.test(error.message)
   );
 });
+
+test("parses Phase 4 frontend options (--language, --router, --axios) and enforces conflicts", () => {
+  assert.deepEqual(
+    parseCliArgs([
+      "create",
+      "frontend",
+      "my-ui",
+      "--architecture",
+      "MVC",
+      "--language",
+      "JavaScript",
+      "--styling",
+      "Tailwind",
+      "--state",
+      "Redux",
+      "--router",
+      "--axios",
+      "--yes",
+      "--skip-install",
+    ]),
+    {
+      command: "create",
+      topic: null,
+      help: false,
+      flags: {
+        yes: true,
+        skipInstall: true,
+        architecture: "mvc",
+        language: "javascript",
+        styling: "tailwind",
+        state: "redux",
+        router: true,
+        axios: true,
+      },
+      args: ["frontend", "my-ui"],
+    }
+  );
+
+  assert.deepEqual(
+    parseCliArgs([
+      "create",
+      "frontend",
+      "my-ts-ui",
+      "--language",
+      "TypeScript",
+      "--state",
+      "NONE",
+      "--router",
+      "--yes",
+    ]),
+    {
+      command: "create",
+      topic: null,
+      help: false,
+      flags: {
+        yes: true,
+        skipInstall: false,
+        language: "typescript",
+        state: "none",
+        router: true,
+      },
+      args: ["frontend", "my-ts-ui"],
+    }
+  );
+
+  for (const argv of [
+    ["create", "frontend", "my-ui", "--router", "--router"],
+    ["create", "frontend", "my-ui", "--axios", "--axios"],
+    ["create", "frontend", "my-ui", "--styling", "plain", "--styling", "tailwind"],
+    ["create", "frontend", "my-ui", "--styling", ""],
+    ["create", "frontend", "my-ui", "--styling", "-tailwind"],
+    ["create", "frontend", "my-ui", "--state", "none", "--state", "redux"],
+    ["create", "frontend", "my-ui", "--state", ""],
+    ["create", "frontend", "my-ui", "--state", "-redux"],
+    ["--router"],
+    ["--axios"],
+    ["--styling", "tailwind"],
+    ["--state", "redux"],
+    ["help", "--router"],
+    ["help", "create", "--axios"],
+    ["help", "create", "--styling", "tailwind"],
+    ["help", "create", "--state", "redux"],
+    ["--version", "--router"],
+    ["create", "--version", "--axios"],
+    ["create", "--version", "--styling", "tailwind"],
+    ["create", "--version", "--state", "redux"],
+  ]) {
+    assert.throws(() => parseCliArgs(argv), CliError);
+  }
+
+  assert.throws(
+    () => parseCliArgs(["create", "frontend", "-bad-name", "--router"]),
+    (error) =>
+      error instanceof CliError && /Invalid project name/.test(error.message)
+  );
+});

@@ -1,0 +1,15 @@
+import { NavLink } from "react-router-dom";{{navbarStoreImports}}
+
+export default function Navbar() {{{navbarCountHook}}
+  return (
+    <header className="navbar">
+      <strong>RDK App</strong>
+      <nav aria-label="Primary">
+        <NavLink to="/" end>
+          Home
+        </NavLink>
+        <NavLink to="/about">About</NavLink>
+      </nav>{{navbarCountBadge}}
+    </header>
+  );
+}

@@ -6,8 +6,9 @@ import { validateProjectName } from "../utils/naming.js";
 export const PROJECT_TYPES = Object.freeze({
   frontend: {
     name: "frontend",
-    status: "planned",
-    summary: "React + Vite application (not implemented yet)",
+    status: "phase6b_ready",
+    summary:
+      "React + Vite MVC & Modular application (JavaScript and TypeScript, optional Tailwind CSS, Redux Toolkit, React Router, and Axios)",
   },
   backend: {
     name: "backend",
@@ -28,6 +29,13 @@ const SUPPORTED_BACKEND_OPTIONS = Object.freeze({
   orm: ["mongoose", "prisma"],
   prismaVersion: ["7", "8"],
   database: ["mongodb", "postgresql"],
+});
+
+const SUPPORTED_FRONTEND_OPTIONS = Object.freeze({
+  architecture: ["mvc", "modular"],
+  language: ["javascript", "typescript"],
+  styling: ["plain", "tailwind"],
+  state: ["none", "redux"],
 });
 
 function normalizeSupportedEnum(value, supportedValues) {
@@ -99,7 +107,29 @@ export function validateNodeCompatibility(
     );
   }
 
-  const { orm, prismaVersion = null } = options;
+  const { type = "backend", orm, prismaVersion = null } = options;
+
+  if (type === "frontend") {
+    const version = parseSemverTuple(currentNodeVersion);
+    const supported =
+      (version.major === 20 && isAtLeast(version, 20, 19, 0)) ||
+      isAtLeast(version, 22, 12, 0);
+    if (!supported) {
+      throw new CliError(
+        `Node.js ${currentNodeVersion} is unsupported for React + Vite (requires ${compatibility.node.frontendVite8Minimum}).`,
+        {
+          hint: "Upgrade to Node.js ^20.19.0 or >=22.12.0.",
+        }
+      );
+    }
+    return;
+  }
+
+  if (type !== "backend") {
+    throw new CliError(
+      `Unsupported project type "${String(type)}" for Node.js compatibility check.`
+    );
+  }
 
   if (typeof orm !== "string" || !SUPPORTED_BACKEND_OPTIONS.orm.includes(orm)) {
     throw new CliError(
@@ -363,6 +393,118 @@ export function validateBackendOptions(options = {}) {
 }
 
 /**
+ * Validate frontend generator options for React MVC and Modular starters.
+ *
+ * @param {{ architecture?: string, language?: string, styling?: string, state?: string, router?: boolean, axios?: boolean, nodeVersion?: string | null }} [options]
+ * @returns {{ architecture: string, language: string, styling: string, state: string, router: boolean, axios: boolean }}
+ */
+export function validateFrontendOptions(options = {}) {
+  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    throw new CliError("Frontend options must be provided as an object.");
+  }
+
+  const {
+    architecture: rawArchitecture = "mvc",
+    language: rawLanguage = "javascript",
+    styling: rawStyling = "plain",
+    state: rawState = "none",
+    router = false,
+    axios = false,
+    nodeVersion = process.versions.node,
+  } = options;
+
+  const architecture = normalizeSupportedEnum(rawArchitecture, [
+    "mvc",
+    "modular",
+  ]);
+  const language = normalizeSupportedEnum(rawLanguage, [
+    "javascript",
+    "typescript",
+  ]);
+  const styling = normalizeSupportedEnum(
+    rawStyling,
+    SUPPORTED_FRONTEND_OPTIONS.styling
+  );
+  const state = normalizeSupportedEnum(
+    rawState,
+    SUPPORTED_FRONTEND_OPTIONS.state
+  );
+
+  if (
+    typeof architecture !== "string" ||
+    !SUPPORTED_FRONTEND_OPTIONS.architecture.includes(architecture)
+  ) {
+    throw new CliError(
+      `Unsupported frontend architecture "${String(architecture)}".`,
+      {
+        hint: 'Supported frontend architectures: "mvc", "modular".',
+      }
+    );
+  }
+
+  if (
+    typeof language !== "string" ||
+    !SUPPORTED_FRONTEND_OPTIONS.language.includes(language)
+  ) {
+    throw new CliError(
+      `Unsupported frontend language "${String(language)}".`,
+      {
+        hint: 'Supported frontend languages: "javascript", "typescript".',
+      }
+    );
+  }
+
+  if (
+    typeof styling !== "string" ||
+    !SUPPORTED_FRONTEND_OPTIONS.styling.includes(styling)
+  ) {
+    throw new CliError(
+      `Unsupported frontend styling "${String(styling)}".`,
+      {
+        hint: 'Supported frontend styling options: "plain", "tailwind".',
+      }
+    );
+  }
+
+  if (
+    typeof state !== "string" ||
+    !SUPPORTED_FRONTEND_OPTIONS.state.includes(state)
+  ) {
+    throw new CliError(
+      `Unsupported frontend state "${String(state)}".`,
+      {
+        hint: 'Supported frontend state options: "none", "redux".',
+      }
+    );
+  }
+
+  if (typeof router !== "boolean") {
+    throw new CliError(
+      `Option "--router" must be a boolean (received ${typeof router}).`
+    );
+  }
+
+  if (typeof axios !== "boolean") {
+    throw new CliError(
+      `Option "--axios" must be a boolean (received ${typeof axios}).`
+    );
+  }
+
+  if (nodeVersion !== null) {
+    validateNodeCompatibility({ type: "frontend" }, nodeVersion);
+  }
+
+  return {
+    architecture,
+    language,
+    styling,
+    state,
+    router,
+    axios,
+  };
+}
+
+/**
  * Validate arguments passed to `rdk create`.
  *
  * @param {string[]} args
@@ -374,13 +516,13 @@ export async function validateCreateCommandArgs(args, cwd = process.cwd()) {
 
   if (!type) {
     throw new CliError('Missing project type for "create".', {
-      hint: 'Currently only "backend" generation is implemented (for example: rdk create backend my-api --yes). "frontend" and "fullstack" are not implemented yet. Run "rdk create --help" for details.',
+      hint: 'Supported project types: "frontend" (React MVC & Modular JS/TS) and "backend" (Express). "fullstack" is not implemented yet. Run "rdk create --help" for details.',
     });
   }
 
   if (!Object.hasOwn(PROJECT_TYPES, type)) {
     throw new CliError(`Unknown project type "${type}".`, {
-      hint: 'Currently implemented: backend ("frontend" and "fullstack" are not implemented yet). Run "rdk create --help" for details.',
+      hint: 'Currently implemented: frontend, backend ("fullstack" is not implemented yet). Run "rdk create --help" for details.',
     });
   }
 
@@ -396,7 +538,7 @@ export async function validateCreateCommandArgs(args, cwd = process.cwd()) {
     throw new CliError(
       `Project type "${type}" is not implemented yet (planned for a future phase).`,
       {
-        hint: 'Currently only "rdk create backend" is implemented (for example: rdk create backend my-api --yes). Run "rdk create --help" for details.',
+        hint: 'Implemented project types: "frontend" (React MVC & Modular JS/TS) and "backend" (Express). Run "rdk create --help" for details.',
         exitCode: 1,
       }
     );

@@ -3,10 +3,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { compatibility } from "../src/config/compatibility.js";
+import { getFrontendTemplateConfig } from "../src/config/package-options.js";
 import {
   parseSemverTuple,
   validateBackendOptions,
   validateCreateCommandArgs,
+  validateFrontendOptions,
   validateNodeCompatibility,
 } from "../src/core/validate-options.js";
 import { CliError } from "../src/utils/errors.js";
@@ -406,4 +409,150 @@ test("validateBackendOptions supports Mongoose and Prisma 7/8 validation and Nod
       CliError
     );
   }
+});
+
+test("validateFrontendOptions enforces Phase 4 React MVC JS/TS options and Vite 8 Node boundaries", () => {
+  assert.deepEqual(validateFrontendOptions({ nodeVersion: "20.19.0" }), {
+    architecture: "mvc",
+    language: "javascript",
+    styling: "plain",
+    state: "none",
+    router: false,
+    axios: false,
+  });
+
+  assert.deepEqual(
+    validateFrontendOptions({
+      architecture: "MVC",
+      language: "JavaScript",
+      styling: "Tailwind",
+      state: "Redux",
+      router: true,
+      axios: true,
+      nodeVersion: "22.12.0",
+    }),
+    {
+      architecture: "mvc",
+      language: "javascript",
+      styling: "tailwind",
+      state: "redux",
+      router: true,
+      axios: true,
+    }
+  );
+
+  assert.deepEqual(
+    validateFrontendOptions({
+      architecture: "MVC",
+      language: "TypeScript",
+      state: "NONE",
+      router: true,
+      axios: false,
+      nodeVersion: "20.19.0",
+    }),
+    {
+      architecture: "mvc",
+      language: "typescript",
+      styling: "plain",
+      state: "none",
+      router: true,
+      axios: false,
+    }
+  );
+
+  assert.deepEqual(
+    validateFrontendOptions({
+      architecture: "MODULAR",
+      language: "TypeScript",
+      styling: "TAILWIND",
+      state: "REDUX",
+      router: true,
+      axios: true,
+      nodeVersion: "22.12.0",
+    }),
+    {
+      architecture: "modular",
+      language: "typescript",
+      styling: "tailwind",
+      state: "redux",
+      router: true,
+      axios: true,
+    }
+  );
+
+  for (const invalid of [
+    null,
+    [],
+    "mvc",
+    { architecture: "clean" },
+    { language: "python" },
+    { styling: "bootstrap" },
+    { styling: 123 },
+    { state: "zustand" },
+    { state: 123 },
+    { router: "yes" },
+    { axios: 1 },
+    { nodeVersion: "20.18.9" },
+  ]) {
+    assert.throws(() => validateFrontendOptions(invalid), CliError);
+  }
+
+  for (const ver of ["20.19.0", "20.20.0", "22.12.0", "24.0.0", "26.0.0"]) {
+    assert.doesNotThrow(() =>
+      validateNodeCompatibility({ type: "frontend" }, ver)
+    );
+  }
+  for (const ver of ["20.18.9", "20.19.0-rc.1", "21.0.0", "22.11.9"]) {
+    assert.throws(
+      () => validateNodeCompatibility({ type: "frontend" }, ver),
+      CliError
+    );
+  }
+});
+
+test("getFrontendTemplateConfig applies Redux dependencies and overlay subdirs conditionally", () => {
+  const plainDefault = getFrontendTemplateConfig();
+  assert.equal(plainDefault.state, "none");
+  assert.deepEqual(plainDefault.optionSubdirs, []);
+  assert.equal(Object.hasOwn(plainDefault.dependencies, "@reduxjs/toolkit"), false);
+  assert.equal(Object.hasOwn(plainDefault.dependencies, "react-redux"), false);
+
+  const mvcJsRedux = getFrontendTemplateConfig({ state: "redux" });
+  assert.equal(mvcJsRedux.state, "redux");
+  assert.deepEqual(mvcJsRedux.optionSubdirs, ["frontend/mvc/js-redux"]);
+  assert.deepEqual(mvcJsRedux.dependencies, {
+    "@reduxjs/toolkit": compatibility.packages.reduxToolkit.version,
+    react: compatibility.packages.react.version,
+    "react-dom": compatibility.packages.reactDom.version,
+    "react-redux": compatibility.packages.reactRedux.version,
+  });
+
+  const modTsFullRedux = getFrontendTemplateConfig({
+    architecture: "modular",
+    language: "typescript",
+    styling: "tailwind",
+    state: "redux",
+    router: true,
+    axios: true,
+  });
+  assert.equal(modTsFullRedux.state, "redux");
+  assert.deepEqual(modTsFullRedux.optionSubdirs, [
+    "frontend/modular/ts-axios",
+    "frontend/modular/ts-router",
+    "frontend/modular/ts-router-axios",
+    "frontend/modular/ts-redux",
+  ]);
+  assert.equal(
+    modTsFullRedux.dependencies["@reduxjs/toolkit"],
+    compatibility.packages.reduxToolkit.version
+  );
+  assert.equal(
+    modTsFullRedux.dependencies["react-redux"],
+    compatibility.packages.reactRedux.version
+  );
+
+  assert.throws(
+    () => getFrontendTemplateConfig({ state: "mobx" }),
+    (error) => error instanceof CliError && /Unsupported frontend state/.test(error.message)
+  );
 });

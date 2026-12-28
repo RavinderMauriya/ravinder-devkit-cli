@@ -5,6 +5,8 @@ import { validateProjectName } from "../utils/naming.js";
 const SUPPORTED_ENUM_VALUES = Object.freeze({
   architecture: new Set(["mvc", "modular"]),
   language: new Set(["javascript", "typescript"]),
+  styling: new Set(["plain", "tailwind"]),
+  state: new Set(["none", "redux"]),
   orm: new Set(["mongoose", "prisma"]),
   database: new Set(["mongodb", "postgresql"]),
 });
@@ -12,6 +14,8 @@ const SUPPORTED_ENUM_VALUES = Object.freeze({
 const STRING_OPTION_FLAGS = new Set([
   "--architecture",
   "--language",
+  "--styling",
+  "--state",
   "--orm",
   "--prisma-version",
   "--database",
@@ -77,6 +81,18 @@ const STRING_OPTION_SPECS = [
       'Example: "rdk create backend my-api --language typescript --orm prisma --prisma-version 8 --yes".',
   },
   {
+    key: "styling",
+    flag: "--styling",
+    allowed: '"plain" or "tailwind"',
+    example: 'Example: "rdk create frontend my-ui --styling tailwind --yes".',
+  },
+  {
+    key: "state",
+    flag: "--state",
+    allowed: '"none" or "redux"',
+    example: 'Example: "rdk create frontend my-ui --state redux --yes".',
+  },
+  {
     key: "orm",
     flag: "--orm",
     allowed: '"mongoose" or "prisma"',
@@ -101,7 +117,7 @@ const STRING_OPTION_SPECS = [
  * Parse raw CLI arguments into a normalized command descriptor.
  *
  * @param {string[]} argv
- * @returns {{ command: "help" | "version" | "create", topic: "root" | "create" | null, help: boolean, flags?: { yes: boolean, skipInstall: boolean, architecture?: string, language?: string, orm?: string, prismaVersion?: string, database?: string }, args: string[] }}
+ * @returns {{ command: "help" | "version" | "create", topic: "root" | "create" | null, help: boolean, flags?: { yes: boolean, skipInstall: boolean, architecture?: string, language?: string, styling?: string, state?: string, orm?: string, prismaVersion?: string, database?: string, router?: boolean, axios?: boolean }, args: string[] }}
  */
 export function parseCliArgs(argv) {
   if (!Array.isArray(argv)) {
@@ -122,9 +138,13 @@ export function parseCliArgs(argv) {
         "skip-install": { type: "boolean" },
         architecture: { type: "string" },
         language: { type: "string" },
+        styling: { type: "string" },
+        state: { type: "string" },
         orm: { type: "string" },
         "prisma-version": { type: "string" },
         database: { type: "string" },
+        router: { type: "boolean" },
+        axios: { type: "boolean" },
       },
     });
   } catch (error) {
@@ -179,9 +199,13 @@ export function parseCliArgs(argv) {
       values["skip-install"] ||
       values.architecture !== undefined ||
       values.language !== undefined ||
+      values.styling !== undefined ||
+      values.state !== undefined ||
       values.orm !== undefined ||
       values["prisma-version"] !== undefined ||
-      values.database !== undefined
+      values.database !== undefined ||
+      values.router !== undefined ||
+      values.axios !== undefined
   );
 
   if (values.version) {
@@ -214,9 +238,9 @@ export function parseCliArgs(argv) {
   if (positionals.length === 0) {
     if (hasCreateFlags) {
       throw new CliError(
-        'Backend create options ("--yes", "--skip-install", "--architecture", "--language", "--orm", "--prisma-version", "--database") can only be used with "create".',
+        'Project create options ("--yes", "--skip-install", "--architecture", "--language", "--styling", "--state", "--orm", "--prisma-version", "--database", "--router", "--axios") can only be used with "create".',
         {
-          hint: 'Example: "rdk create backend my-api --yes".',
+          hint: 'Example: "rdk create backend my-api --yes" or "rdk create frontend my-frontend --yes".',
         }
       );
     }
@@ -234,7 +258,7 @@ export function parseCliArgs(argv) {
   if (subcommand === "help") {
     if (hasCreateFlags) {
       throw new CliError(
-        'Backend create options cannot be used with "help".',
+        'Project create options cannot be used with "help".',
         {
           hint: 'Run "rdk create --help" to view create options.',
         }
@@ -284,6 +308,12 @@ export function parseCliArgs(argv) {
     if (values.language !== undefined) {
       flags.language = normalizeSupportedEnum("language", values.language);
     }
+    if (values.styling !== undefined) {
+      flags.styling = normalizeSupportedEnum("styling", values.styling);
+    }
+    if (values.state !== undefined) {
+      flags.state = normalizeSupportedEnum("state", values.state);
+    }
     if (values.orm !== undefined) {
       flags.orm = normalizeSupportedEnum("orm", values.orm);
     }
@@ -292,6 +322,12 @@ export function parseCliArgs(argv) {
     }
     if (values.database !== undefined) {
       flags.database = normalizeSupportedEnum("database", values.database);
+    }
+    if (values.router !== undefined) {
+      flags.router = Boolean(values.router);
+    }
+    if (values.axios !== undefined) {
+      flags.axios = Boolean(values.axios);
     }
 
     return {

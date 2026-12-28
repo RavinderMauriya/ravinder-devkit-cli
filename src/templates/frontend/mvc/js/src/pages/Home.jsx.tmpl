@@ -1,0 +1,17 @@
+{{homeCoreImports}}
+
+export default function Home() {
+  {{counterHook}}
+
+  return (
+    <main className="{{containerClass}}">
+      <h1>React + Vite Starter</h1>
+      <p>
+        Edit <code>src/pages/Home.jsx</code> and save to see hot updates.
+      </p>
+      <div className="actions">
+{{counterButtons}}
+      </div>
+    </main>
+  );
+}
