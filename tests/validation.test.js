@@ -10,6 +10,7 @@ import {
   validateBackendOptions,
   validateCreateCommandArgs,
   validateFrontendOptions,
+  validateFullstackOptions,
   validateNodeCompatibility,
 } from "../src/core/validate-options.js";
 import { CliError } from "../src/utils/errors.js";
@@ -146,22 +147,12 @@ test("ensureSafeDestination allows missing or empty dirs and rejects files or no
   }
 });
 
-test("validateCreateCommandArgs validates types, fullstack planned status, and arguments", async () => {
+test("validateCreateCommandArgs validates types, fullstack support, and arguments", async () => {
   await assert.rejects(() => validateCreateCommandArgs([]), CliError);
   await assert.rejects(() => validateCreateCommandArgs(["mobile"]), CliError);
   await assert.rejects(
     () => validateCreateCommandArgs(["frontend", "my-app", "extra"]),
     CliError
-  );
-
-  await assert.rejects(
-    () => validateCreateCommandArgs(["fullstack"]),
-    (error) => {
-      assert.ok(error instanceof CliError);
-      assert.equal(error.exitCode, 1);
-      assert.match(error.message, /planned for a future phase/i);
-      return true;
-    }
   );
 
   const rootTemp = await createTestRunDir("rdk-valid-");
@@ -180,6 +171,22 @@ test("validateCreateCommandArgs validates types, fullstack planned status, and a
     assert.equal(
       withName.destination.targetDir,
       path.join(path.resolve(rootTemp), "my-api")
+    );
+
+    const fullstackWithoutName = await validateCreateCommandArgs(["fullstack"], rootTemp);
+    assert.equal(fullstackWithoutName.type, "fullstack");
+    assert.equal(fullstackWithoutName.projectName, null);
+    assert.equal(fullstackWithoutName.destination, null);
+
+    const fullstackWithName = await validateCreateCommandArgs(
+      ["fullstack", "my-fullstack"],
+      rootTemp
+    );
+    assert.equal(fullstackWithName.type, "fullstack");
+    assert.equal(fullstackWithName.projectName, "my-fullstack");
+    assert.equal(
+      fullstackWithName.destination.targetDir,
+      path.join(path.resolve(rootTemp), "my-fullstack")
     );
   } finally {
     await cleanupTestRunDir(rootTemp);
@@ -555,4 +562,164 @@ test("getFrontendTemplateConfig applies Redux dependencies and overlay subdirs c
     () => getFrontendTemplateConfig({ state: "mobx" }),
     (error) => error instanceof CliError && /Unsupported frontend state/.test(error.message)
   );
+});
+
+test("validateFullstackOptions resolves defaults, override precedence, backend inference, and Node checks", () => {
+  // Default fullstack: frontend Axios on, MVC JS + backend MVC JS Mongoose MongoDB
+  assert.deepEqual(validateFullstackOptions({ nodeVersion: "22.12.0" }), {
+    frontend: {
+      architecture: "mvc",
+      language: "javascript",
+      styling: "plain",
+      state: "none",
+      router: false,
+      axios: true,
+    },
+    backend: {
+      architecture: "mvc",
+      language: "javascript",
+      orm: "mongoose",
+      prismaVersion: null,
+      database: "mongodb",
+    },
+  });
+
+  // Shorthand flags overridden by specific frontend/backend flags; frontend TS does not change backend ORM
+  assert.deepEqual(
+    validateFullstackOptions({
+      architecture: "modular",
+      frontendArchitecture: "mvc",
+      language: "typescript",
+      backendLanguage: "javascript",
+      styling: "tailwind",
+      state: "redux",
+      router: true,
+      axios: false,
+      nodeVersion: "22.12.0",
+    }),
+    {
+      frontend: {
+        architecture: "mvc",
+        language: "typescript",
+        styling: "tailwind",
+        state: "redux",
+        router: true,
+        axios: false,
+      },
+      backend: {
+        architecture: "modular",
+        language: "javascript",
+        orm: "mongoose",
+        prismaVersion: null,
+        database: "mongodb",
+      },
+    }
+  );
+
+  // Frontend TS alone keeps backend on JS + Mongoose
+  assert.deepEqual(
+    validateFullstackOptions({
+      frontendLanguage: "typescript",
+      nodeVersion: "20.19.0",
+    }),
+    {
+      frontend: {
+        architecture: "mvc",
+        language: "typescript",
+        styling: "plain",
+        state: "none",
+        router: false,
+        axios: true,
+      },
+      backend: {
+        architecture: "mvc",
+        language: "javascript",
+        orm: "mongoose",
+        prismaVersion: null,
+        database: "mongodb",
+      },
+    }
+  );
+
+  // Backend TS defaults to Prisma + PostgreSQL when Prisma version is provided
+  assert.deepEqual(
+    validateFullstackOptions({
+      backendLanguage: "TypeScript",
+      prismaVersion: "8",
+      nodeVersion: "24.11.0",
+    }),
+    {
+      frontend: {
+        architecture: "mvc",
+        language: "javascript",
+        styling: "plain",
+        state: "none",
+        router: false,
+        axios: true,
+      },
+      backend: {
+        architecture: "mvc",
+        language: "typescript",
+        orm: "prisma",
+        prismaVersion: "8",
+        database: "postgresql",
+      },
+    }
+  );
+
+  // Explicit PostgreSQL infers Prisma
+  assert.deepEqual(
+    validateFullstackOptions({
+      database: "postgresql",
+      prismaVersion: "7",
+      nodeVersion: "20.19.0",
+    }),
+    {
+      frontend: {
+        architecture: "mvc",
+        language: "javascript",
+        styling: "plain",
+        state: "none",
+        router: false,
+        axios: true,
+      },
+      backend: {
+        architecture: "mvc",
+        language: "javascript",
+        orm: "prisma",
+        prismaVersion: "7",
+        database: "postgresql",
+      },
+    }
+  );
+
+  // Interactive prompt pre-validation can omit prismaVersion temporarily
+  assert.equal(
+    validateFullstackOptions({
+      backendLanguage: "typescript",
+      requirePrismaVersion: false,
+      nodeVersion: "22.12.0",
+    }).backend.orm,
+    "prisma"
+  );
+
+  for (const invalid of [
+    null,
+    [],
+    "fullstack",
+    { architecture: "clean", frontendArchitecture: "mvc" },
+    { language: "python", backendLanguage: "javascript" },
+    { backendLanguage: "typescript" },
+    { language: "typescript" },
+    { database: "postgresql" },
+    { backendLanguage: "typescript", orm: "mongoose" },
+    { backendLanguage: "typescript", database: "mongodb" },
+    { orm: "prisma", database: "mongodb", prismaVersion: "7" },
+    { orm: "mongoose", prismaVersion: "7" },
+    { axios: "no" },
+    { nodeVersion: "20.18.9" },
+    { backendLanguage: "typescript", prismaVersion: "8", nodeVersion: "20.19.0" },
+  ]) {
+    assert.throws(() => validateFullstackOptions(invalid), CliError);
+  }
 });

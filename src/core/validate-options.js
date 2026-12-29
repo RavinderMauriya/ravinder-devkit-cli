@@ -18,8 +18,8 @@ export const PROJECT_TYPES = Object.freeze({
   },
   fullstack: {
     name: "fullstack",
-    status: "planned",
-    summary: "React + Express repository (not implemented yet)",
+    status: "phase7_ready",
+    summary: "React + Vite frontend and Express backend in one repository",
   },
 });
 
@@ -505,6 +505,125 @@ export function validateFrontendOptions(options = {}) {
 }
 
 /**
+ * Validate and resolve fullstack generator options, enforcing independent defaults,
+ * shorthand override precedence, backend ORM/language compatibility, and Node engines.
+ *
+ * @param {{ architecture?: string, frontendArchitecture?: string, backendArchitecture?: string, language?: string, frontendLanguage?: string, backendLanguage?: string, styling?: string, state?: string, router?: boolean, axios?: boolean, orm?: string, prismaVersion?: string | null, database?: string, requirePrismaVersion?: boolean, nodeVersion?: string | null }} [options]
+ * @returns {{ frontend: ReturnType<typeof validateFrontendOptions>, backend: ReturnType<typeof validateBackendOptions> }}
+ */
+export function validateFullstackOptions(options = {}) {
+  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    throw new CliError("Fullstack options must be provided as an object.");
+  }
+
+  const {
+    architecture,
+    frontendArchitecture,
+    backendArchitecture,
+    language,
+    frontendLanguage,
+    backendLanguage,
+    styling,
+    state,
+    router,
+    axios = true,
+    orm,
+    prismaVersion,
+    database,
+    requirePrismaVersion = true,
+    nodeVersion = process.versions.node,
+  } = options;
+
+  if (architecture !== undefined) {
+    const normalizedArchitecture = normalizeSupportedEnum(
+      architecture,
+      SUPPORTED_BACKEND_OPTIONS.architecture
+    );
+    if (
+      typeof normalizedArchitecture !== "string" ||
+      !SUPPORTED_BACKEND_OPTIONS.architecture.includes(normalizedArchitecture)
+    ) {
+      throw new CliError(
+        `Unsupported architecture "${String(normalizedArchitecture)}".`,
+        {
+          hint: "Supported architectures: mvc, modular.",
+        }
+      );
+    }
+  }
+
+  if (language !== undefined) {
+    const normalizedLanguage = normalizeSupportedEnum(
+      language,
+      SUPPORTED_BACKEND_OPTIONS.language
+    );
+    if (
+      typeof normalizedLanguage !== "string" ||
+      !SUPPORTED_BACKEND_OPTIONS.language.includes(normalizedLanguage)
+    ) {
+      throw new CliError(
+        `Unsupported language "${String(normalizedLanguage)}".`,
+        {
+          hint: "Supported languages: javascript, typescript.",
+        }
+      );
+    }
+  }
+
+  const resolvedFrontendArchitecture =
+    frontendArchitecture ?? architecture ?? "mvc";
+  const resolvedBackendArchitecture =
+    backendArchitecture ?? architecture ?? "mvc";
+  const resolvedFrontendLanguage =
+    frontendLanguage ?? language ?? "javascript";
+  const resolvedBackendLanguage = backendLanguage ?? language ?? "javascript";
+
+  const frontend = validateFrontendOptions({
+    architecture: resolvedFrontendArchitecture,
+    language: resolvedFrontendLanguage,
+    styling,
+    state,
+    router,
+    axios,
+    nodeVersion,
+  });
+
+  const normalizedBackendLanguage = normalizeSupportedEnum(
+    resolvedBackendLanguage,
+    SUPPORTED_BACKEND_OPTIONS.language
+  );
+  const normalizedDatabase =
+    database === undefined
+      ? undefined
+      : normalizeSupportedEnum(database, SUPPORTED_BACKEND_OPTIONS.database);
+  const inferredOrm =
+    orm !== undefined
+      ? orm
+      : normalizedDatabase === "postgresql"
+        ? "prisma"
+        : normalizedDatabase === "mongodb"
+          ? "mongoose"
+          : normalizedBackendLanguage === "typescript"
+            ? "prisma"
+            : "mongoose";
+
+  const backend = validateBackendOptions({
+    architecture: resolvedBackendArchitecture,
+    language: resolvedBackendLanguage,
+    orm: inferredOrm,
+    prismaVersion,
+    database,
+    requirePrismaVersion,
+    nodeVersion,
+  });
+
+  return {
+    frontend,
+    backend,
+  };
+}
+
+/**
  * Validate arguments passed to `rdk create`.
  *
  * @param {string[]} args
@@ -516,13 +635,13 @@ export async function validateCreateCommandArgs(args, cwd = process.cwd()) {
 
   if (!type) {
     throw new CliError('Missing project type for "create".', {
-      hint: 'Supported project types: "frontend" (React MVC & Modular JS/TS) and "backend" (Express). "fullstack" is not implemented yet. Run "rdk create --help" for details.',
+      hint: 'Supported project types: "frontend" (React MVC & Modular JS/TS), "backend" (Express), and "fullstack" (React + Express). Run "rdk create --help" for details.',
     });
   }
 
   if (!Object.hasOwn(PROJECT_TYPES, type)) {
     throw new CliError(`Unknown project type "${type}".`, {
-      hint: 'Currently implemented: frontend, backend ("fullstack" is not implemented yet). Run "rdk create --help" for details.',
+      hint: 'Supported project types: frontend, backend, fullstack. Run "rdk create --help" for details.',
     });
   }
 
@@ -534,11 +653,11 @@ export async function validateCreateCommandArgs(args, cwd = process.cwd()) {
 
   const typeInfo = PROJECT_TYPES[type];
 
-  if (typeInfo.status === "planned" && type !== "frontend") {
+  if (typeInfo.status === "planned") {
     throw new CliError(
       `Project type "${type}" is not implemented yet (planned for a future phase).`,
       {
-        hint: 'Implemented project types: "frontend" (React MVC & Modular JS/TS) and "backend" (Express). Run "rdk create --help" for details.',
+        hint: 'Implemented project types: "frontend", "backend", and "fullstack". Run "rdk create --help" for details.',
         exitCode: 1,
       }
     );

@@ -214,8 +214,8 @@ export function formatJsonPropertyBlock(value) {
 /**
  * Look up the verified template configuration for a backend option combination.
  *
- * @param {{ architecture?: string, language?: string, orm?: string, prismaVersion?: string | null, database?: string }} [options]
- * @returns {(typeof BACKEND_TEMPLATES)[keyof typeof BACKEND_TEMPLATES]}
+ * @param {{ architecture?: string, language?: string, orm?: string, prismaVersion?: string | null, database?: string, cors?: boolean }} [options]
+ * @returns {(typeof BACKEND_TEMPLATES)[keyof typeof BACKEND_TEMPLATES] | { architecture: string, language: string, orm: string, prismaVersion: string | null, database: string, nodeEngine: string, templateSubdir: string, cors: boolean, dependencies: Record<string, string>, devDependencies: Record<string, string>, scripts: Record<string, string> }}
  */
 export function getBackendTemplateConfig(options = {}) {
   if (options === null || typeof options !== "object" || Array.isArray(options)) {
@@ -230,6 +230,7 @@ export function getBackendTemplateConfig(options = {}) {
     orm = "mongoose",
     prismaVersion = null,
     database,
+    cors = false,
   } = options;
 
   if (typeof architecture !== "string") {
@@ -253,6 +254,12 @@ export function getBackendTemplateConfig(options = {}) {
   if (database !== undefined && typeof database !== "string") {
     throw new CliError(
       `Template option "database" must be a string (received ${typeof database}).`
+    );
+  }
+
+  if (typeof cors !== "boolean") {
+    throw new CliError(
+      `Template option "cors" must be a boolean (received ${typeof cors}).`
     );
   }
 
@@ -301,7 +308,31 @@ export function getBackendTemplateConfig(options = {}) {
     );
   }
 
-  return BACKEND_TEMPLATES[key];
+  const baseConfig = BACKEND_TEMPLATES[key];
+  if (!cors) {
+    return baseConfig;
+  }
+
+  const dependencies = sortPackageMap({
+    ...baseConfig.dependencies,
+    [compatibility.packages.cors.packageName]: compatibility.packages.cors.version,
+  });
+
+  const devDependencies =
+    baseConfig.language === "typescript"
+      ? sortPackageMap({
+          ...baseConfig.devDependencies,
+          [compatibility.packages.typesCors.packageName]:
+            compatibility.packages.typesCors.version,
+        })
+      : baseConfig.devDependencies;
+
+  return Object.freeze({
+    ...baseConfig,
+    cors: true,
+    dependencies,
+    devDependencies,
+  });
 }
 
 function sortPackageMap(record) {

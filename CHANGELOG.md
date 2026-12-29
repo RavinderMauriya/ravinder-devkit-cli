@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
+### Added
+- React + Vite frontend generator (`rdk create frontend`) supporting MVC and Modular architectures in JavaScript (JSX) and TypeScript (TSX), with optional React Router (`--router`), Axios (`--axios`), Tailwind CSS v4 (`--styling tailwind`), and Redux Toolkit (`--state redux`).
+- Express 5 backend Prisma 7 and Prisma 8 (PostgreSQL) support across MVC and Modular architectures in JavaScript and TypeScript (`NodeNext`).
+- Full-stack generator (`rdk create fullstack`) producing independent `client/` (`<project>-client`) and `server/` (`<project>-server`) packages coordinated by a private root `package.json` using `npm --prefix` scripts (no npm workspaces or `concurrently`).
+- Independent full-stack flags (`--frontend-architecture`, `--backend-architecture`, `--frontend-language`, `--backend-language`) overriding shared `--architecture` and `--language` shorthands.
+- Preconfigured full-stack client-server integration: Axios enabled by default (`VITE_API_BASE_URL=http://localhost:5000/api`) with `--no-axios` opt-out, plus conditional `cors` (`2.8.6`) and `@types/cors` (`2.8.19`) across all 10 backend templates (`CORS_ORIGIN=http://localhost:5173`).
+- Multi-source atomic staging and rollback (`generateProjectFromSources`) and sequential dependency installation (`server/` then `client/`) with generated-file preservation and separate recovery commands on failure.
+
+### Changed
+- Updated CLI `--help`, `create --help`, validation, and `package.json` metadata (`0.2.0`) to reflect Express backend, React + Vite frontend, and full-stack generation.
+- Preserved standalone frontend and backend generator defaults (including omitting `cors` on standalone `create backend` projects and keeping Axios off by default in `create frontend`).
+
+### Fixed
+- Renamed all 14 standalone template `.gitignore` files (plus the fullstack root template) to `gitignore.tmpl` and mapped `gitignore.tmpl` -> `.gitignore` in `resolveTargetRelativePath()` so packed npm tarballs generate `.gitignore` reliably in all scaffolded projects.
+- Corrected fullstack root `README.md` step numbering (`1.`–`4.`), conditional `npm run typecheck:client` documentation, and case-normalized programmatic `promptFullstackOptions` ORM/database filtering.
+
 ## [0.2.0-beta] - 2026-12-28
 
 ### Added

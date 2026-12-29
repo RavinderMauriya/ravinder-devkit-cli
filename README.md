@@ -1,6 +1,6 @@
 # Ravinder DevKit (RDK)
 
-**Ravinder DevKit (`ravinder-devkit-cli`)** is a developer-friendly CLI that generates clean, ready-to-run Express 5 backend and React + Vite frontend boilerplates.
+**Ravinder DevKit (`ravinder-devkit-cli`)** is a developer-friendly CLI that generates clean, ready-to-run Express 5 backend, React + Vite frontend, and full-stack (`client/` + `server/`) boilerplates.
 
 Generated projects are built for a Vite-like developer experience:
 - **Clean and readable code** using natural Express and React flow.
@@ -8,13 +8,13 @@ Generated projects are built for a Vite-like developer experience:
 - **Easy customization** so you can edit, extend, or remove any part of the generated project.
 - **Independent at runtime** — generated projects have no dependency on RDK (`ravinder-devkit-cli`).
 
-> **Current status:** `backend` (Express 5 + Mongoose / Prisma 7 / Prisma 8) and `frontend` (React 19 + Vite 8 across MVC and Modular, JavaScript and TypeScript, with optional React Router, Axios, Tailwind CSS v4, and Redux Toolkit) generators are implemented. `fullstack` is not implemented yet.
+> **Current status:** `backend` (Express 5 + Mongoose / Prisma 7 / Prisma 8), `frontend` (React 19 + Vite 8 across MVC and Modular, JavaScript and TypeScript, with optional React Router, Axios, Tailwind CSS v4, and Redux Toolkit), and `fullstack` (separate `client/` and `server/` React + Express repositories with preconfigured CORS and Axios) generators are implemented.
 
 ---
 
 ## Currently Implemented Features
 
-- Interactive terminal prompt flows (`rdk create backend`, `rdk create frontend`) and non-interactive flag mode (`--yes`, `--skip-install`).
+- Interactive terminal prompt flows (`rdk create backend`, `rdk create frontend`, `rdk create fullstack`) and non-interactive flag mode (`--yes`, `--skip-install`).
 - Destination safety validation (rejects path traversal, Windows/project reserved names, non-empty targets, file collisions, and symbolic links) with atomic staging and rollback.
 - **Backend (`create backend`):**
   - Fail-fast database connection checks before binding the HTTP server, plus graceful `SIGINT`/`SIGTERM` shutdown.
@@ -23,6 +23,11 @@ Generated projects are built for a Vite-like developer experience:
 - **Frontend (`create frontend`):**
   - React 19 + Vite 8 templates in MVC (`src/pages/`, `src/components/`, `src/layouts/`, `src/routes/`, `src/services/`, `src/store/`) and Modular (`src/modules/`, flat `src/shared/`, `src/routes/`) architectures across JavaScript (JSX) and TypeScript (TSX).
   - Independent composition of optional integrations: React Router (`--router`), Axios (`--axios` with `.env` / `.env.example` and health-check integration), Tailwind CSS v4 (`--styling tailwind`), and Redux Toolkit (`--state redux` with shared counter state).
+- **Full-stack (`create fullstack`):**
+  - Generates separate `client/` (`<project>-client`) and `server/` (`<project>-server`) npm packages coordinated by a private root `package.json` using standard `npm --prefix` scripts (no npm workspaces and no `concurrently`).
+  - Independent frontend and backend configuration via `--frontend-architecture`, `--backend-architecture`, `--frontend-language`, and `--backend-language` (overriding shared `--architecture` and `--language` shorthands).
+  - Preconfigured client-server connection: Axios enabled by default (`VITE_API_BASE_URL=http://localhost:5000/api`, opt out with `--no-axios`) and Express `cors` (`CORS_ORIGIN=http://localhost:5173`) registered automatically before routes.
+  - Atomic multi-source staging and sequential dependency installation (`server/` first, then `client/`) with separate recovery instructions if an install step fails.
 
 ---
 
@@ -52,6 +57,15 @@ Generated projects are built for a Vite-like developer experience:
 
 > **Frontend defaults:** `--yes` uses `mvc`, `javascript`, `--styling plain`, `--state none`, and keeps `--router` and `--axios` off.
 
+### Full-stack (`rdk create fullstack`)
+
+| Layer | Directory & Package Name | Supported Options | Full-stack Defaults (`--yes`) |
+|---|---|---|---|
+| Frontend (`client/`) | `<project>-client` | MVC / Modular, JS / TS, Plain / Tailwind CSS, None / Redux, `--router`, `--axios` / `--no-axios` | `mvc`, `javascript`, `plain`, `none`, Router off, **Axios on** |
+| Backend (`server/`) | `<project>-server` | MVC / Modular, JS + Mongoose/MongoDB, JS/TS + Prisma 7/8 PostgreSQL, automatic `cors` | `mvc`, `javascript`, `mongoose`, `mongodb` (or `prisma` + `postgresql` when `--backend-language typescript`; requires `--prisma-version` in `--yes` mode) |
+
+> **Full-stack note:** Frontend TypeScript (`--frontend-language typescript`) does not affect backend ORM selection; only backend TypeScript requires Prisma (Mongoose + TypeScript remains unsupported).
+
 ---
 
 ## Requirements
@@ -61,6 +75,7 @@ Generated projects are built for a Vite-like developer experience:
 - **Generated Prisma 7 backend projects:** Node.js `^20.19.0 || ^22.12.0 || >=24.0.0` and a running PostgreSQL instance
 - **Generated Prisma 8 backend projects:** Node.js `^22.18.0 || ^24.11.0 || >=26.0.0` and a running **PostgreSQL 15+** instance
 - **Generated React frontend projects:** Node.js `^20.19.0 || >=22.12.0`
+- **Generated Full-stack projects:** Satisfies both the selected frontend Node.js requirement and backend Node.js/database requirement above.
 
 ---
 
@@ -70,25 +85,24 @@ Generated projects are built for a Vite-like developer experience:
 
 **npm (`https://registry.npmjs.org`)** is the primary public installation channel for `ravinder-devkit-cli`.
 
-Current `0.x` pre-release builds use the **`beta` dist-tag** (`@beta`). Check which dist-tags are currently published before running or installing:
+Check the active dist-tags before installing or running:
 
 ```bash
-# Inspect currently published npm dist-tags (do not assume latest exists yet)
+# Inspect currently published npm dist-tags
 npm view ravinder-devkit-cli dist-tags
 
-# Pre-release usage (known beta dist-tag path)
-npx ravinder-devkit-cli@beta --help
-npx ravinder-devkit-cli@beta create backend my-api
-npx ravinder-devkit-cli@beta create frontend my-frontend
-
-# Or install the pre-release globally
-npm install -g ravinder-devkit-cli@beta
-rdk --help
-
-# When a version is published under the latest dist-tag, unqualified commands resolve latest:
+# Run with npx (latest stable tag once 0.2.0 is published)
+npx ravinder-devkit-cli --help
+npx ravinder-devkit-cli create fullstack my-app
 npx ravinder-devkit-cli create backend my-api
 npx ravinder-devkit-cli create frontend my-frontend
+
+# Or target the beta dist-tag explicitly
+npx ravinder-devkit-cli@beta --help
+
+# Or install globally
 npm install -g ravinder-devkit-cli
+rdk --help
 ```
 
 ### Local Execution (Repository Clone)
@@ -129,7 +143,7 @@ Unlike npm, **GitHub Packages requires authentication even to install or run pub
 
 > **Binary conflict warning:** Both `ravinder-devkit-cli` (npm) and `@ravindermauriya/ravinder-devkit-cli` (GitHub Packages) expose the same `rdk` executable. **Do not install both variants globally at the same time**, as npm will report an `rdk` binary collision.
 
-> **Note for npm / `npx` users:** The CLI examples below show `node bin/rdk.js` for running from a local repository clone. If executing from npm, replace `node bin/rdk.js` with `npx ravinder-devkit-cli@beta` (or `npx ravinder-devkit-cli` when a `latest` tag is published, or `rdk` after global installation).
+> **Note for npm / `npx` users:** The CLI examples below show `node bin/rdk.js` for running from a local repository clone. If executing from npm, replace `node bin/rdk.js` with `npx ravinder-devkit-cli` (or `rdk` after global installation, or `npx ravinder-devkit-cli@beta` if targeting a pre-release build).
 
 ### Interactive Backend Generation
 
@@ -219,7 +233,57 @@ node bin/rdk.js create frontend my-app --architecture mvc --yes --skip-install
 | `--axios` | boolean | Include `axios` API client, health check UI, `.env`, and `.env.example` (default: off) |
 | `-h, --help` | boolean | Show command usage |
 
-> **Flag scope:** Backend flags (`--orm`, `--prisma-version`, `--database`) cannot be used with `create frontend`, and frontend flags (`--router`, `--axios`, `--styling`, `--state`) cannot be used with `create backend`.
+> **Flag scope:** Backend database flags (`--orm`, `--prisma-version`, `--database`) cannot be used with `create frontend`, frontend flags (`--router`, `--axios`, `--no-axios`, `--styling`, `--state`) cannot be used with `create backend`, and fullstack-specific flags (`--frontend-architecture`, `--backend-architecture`, `--frontend-language`, `--backend-language`) cannot be used with standalone `create backend` or `create frontend`.
+
+### Interactive Full-stack Generation
+
+Run in a terminal (TTY) to configure project name (defaults to `my-fullstack`), independent frontend/backend architecture & language, styling, state management, React Router, Axios (defaults to Yes), backend ORM/database/Prisma version, and confirmation:
+
+```bash
+node bin/rdk.js create fullstack
+```
+
+### Non-Interactive Full-stack (`--yes`) & CLI Flags
+
+In non-TTY environments (or to skip prompts), pass `--yes` (`-y`):
+
+```bash
+# Default: MVC JS React + Axios in client/ and MVC JS Mongoose + CORS in server/ (creates ./my-fullstack)
+node bin/rdk.js create fullstack --yes
+
+# Independent frontend/backend languages and architectures with Tailwind, Redux, and Router
+node bin/rdk.js create fullstack my-app --frontend-architecture modular --frontend-language typescript --styling tailwind --state redux --router --backend-architecture mvc --backend-language javascript --yes
+
+# Shared --architecture modular + TypeScript backend with Prisma 8 (client stays JS unless --frontend-language typescript or --language typescript is set)
+node bin/rdk.js create fullstack my-app --architecture modular --backend-language typescript --prisma-version 8 --yes
+
+# Opt out of Axios in client/ and skip npm install during generation
+node bin/rdk.js create fullstack my-app --no-axios --yes --skip-install
+```
+
+### Supported CLI Options (`rdk create fullstack`)
+
+| Option | Values | Notes |
+|---|---|---|
+| `-y, --yes` | boolean | Skip prompts and apply defaults (required in non-TTY; name defaults to `my-fullstack`) |
+| `--skip-install` | boolean | Generate files without running sequential `server/` + `client/` `npm install` |
+| `--architecture <type>` | `mvc` (default), `modular` | Shared architecture shorthand for both `client/` and `server/` |
+| `--frontend-architecture <type>` | `mvc`, `modular` | Overrides `--architecture` for `client/` |
+| `--backend-architecture <type>` | `mvc`, `modular` | Overrides `--architecture` for `server/` |
+| `--language <lang>` | `javascript` (default), `typescript` | Shared language shorthand (`typescript` applies Prisma requirement on `server/`) |
+| `--frontend-language <lang>` | `javascript`, `typescript` | Overrides `--language` for `client/` |
+| `--backend-language <lang>` | `javascript`, `typescript` | Overrides `--language` for `server/` (`typescript` supports Prisma only) |
+| `--styling <style>` | `plain` (default), `tailwind` | Frontend CSS setup in `client/` |
+| `--state <mode>` | `none` (default), `redux` | Frontend state management in `client/` |
+| `--orm <orm>` | `mongoose`, `prisma` | Backend ORM/ODM (`mongoose` default for JS; `prisma` inferred for TS or `--database postgresql`) |
+| `--prisma-version <ver>` | `7`, `8` | Required when Prisma is selected/inferred in `--yes` mode |
+| `--database <db>` | `mongodb`, `postgresql` | Infers `mongoose` or `prisma` when `--orm` is omitted |
+| `--router` | boolean | Include React Router in `client/` (default: off) |
+| `--axios` | boolean | Include Axios API client (`VITE_API_BASE_URL`) in `client/` (default: **on** in fullstack) |
+| `--no-axios` | boolean | Disable Axios API client and `client/.env` in `client/` |
+| `-h, --help` | boolean | Show command usage |
+
+> **Flag precedence:** Specific `--frontend-*` and `--backend-*` flags override the shared `--architecture` and `--language` shorthands without raising a conflict error.
 
 ### Project Name Rules
 
@@ -355,6 +419,30 @@ Optional overlays added only when enabled:
 - **`--axios`:** Adds `src/shared/api.{js,ts}`, `src/modules/health/HealthCheck.{jsx,tsx}`, `.env`, and `.env.example`.
 - **`--state redux`:** Adds `src/shared/store.{js,ts}` and `src/modules/counter/counterSlice.{js,ts}`.
 
+### Full-stack Structure (`create fullstack`)
+
+```text
+my-fullstack/
+├── client/                  # React + Vite package ("my-fullstack-client")
+│   ├── src/
+│   ├── .env                 # Created when Axios is enabled (VITE_API_BASE_URL=http://localhost:5000/api)
+│   ├── .env.example         # Created when Axios is enabled
+│   ├── .gitignore
+│   └── package.json
+├── server/                  # Express API package ("my-fullstack-server", CORS enabled)
+│   ├── src/
+│   ├── .env                 # Preconfigured with PORT=5000, CORS_ORIGIN=http://localhost:5173, and DB URI
+│   ├── .env.example
+│   ├── .gitignore
+│   └── package.json
+├── .gitignore
+├── package.json             # Private root helper scripts using `npm --prefix` (no workspaces/concurrently)
+└── README.md
+```
+
+- **CORS & Environment Wiring:** `server/src/index.{js,ts}` enables `cors` before JSON parsing and routes (`process.env.CORS_ORIGIN?.trim() || "http://localhost:5173"`). Unless `--no-axios` is passed, `client/.env` configures `VITE_API_BASE_URL=http://localhost:5000/api`.
+- **Sequential Installation & Recovery:** During generation without `--skip-install`, RDK installs `server/` dependencies first and `client/` dependencies second (never the root). If an install fails, generated files are preserved and separate `npm --prefix server install` / `npm --prefix client install` recovery commands are printed.
+
 ---
 
 ## Running a Generated Project
@@ -457,13 +545,60 @@ Optional overlays added only when enabled:
    npm run preview
    ```
 
+### Full-stack (`my-fullstack`)
+
+1. **Enter the repository directory and install dependencies (if `--skip-install` was used):**
+
+   ```bash
+   cd my-fullstack
+   npm run install:all
+   ```
+
+   *(Runs `npm --prefix server install && npm --prefix client install`.)*
+
+2. **Review environment files:**
+
+   - `server/.env`: `PORT=5000`, `CORS_ORIGIN=http://localhost:5173`, and `MONGODB_URI` (Mongoose) or `DATABASE_URL` (Prisma).
+   - `client/.env`: `VITE_API_BASE_URL=http://localhost:5000/api` (omitted when `--no-axios` is used).
+
+3. **Prepare the database (Prisma backends only):**
+
+   ```bash
+   # Prisma 7
+   npm --prefix server run db:migrate
+
+   # Prisma 8 (PostgreSQL 15+)
+   npm --prefix server run db:init
+   ```
+
+4. **Start backend and frontend development servers in two separate terminals:**
+
+   ```bash
+   # Terminal 1 — API server on http://localhost:5000
+   npm run server
+
+   # Terminal 2 — Vite dev server on http://localhost:5173
+   npm run client
+   ```
+
+   > `npm run dev` runs `npm --prefix server run dev && npm --prefix client run dev` sequentially without extra dependencies; use separate terminals for concurrent development.
+
+5. **Typecheck and build:**
+
+   ```bash
+   # Client TypeScript typecheck (TypeScript frontends only)
+   npm run typecheck:client
+
+   # Build server (when server is TypeScript) and client
+   npm run build
+   ```
+
 ---
 
 ## Limitations & Current Scope
 
-- **Fullstack not available yet:** `rdk create fullstack` currently exits `1` with an explanatory message.
-- **TypeScript + Mongoose (Backend):** Not supported in the current release (use JavaScript with Mongoose, or TypeScript with Prisma 7/8).
-- **PostgreSQL live runtime verification (Backend):** Generated Prisma 7 and Prisma 8 templates are verified via generator tests, TypeScript builds, and mocked ORM/DB runtime tests; live end-to-end execution against a running PostgreSQL server has not been verified in this workspace yet.
+- **TypeScript + Mongoose (Backend):** Not supported in the current release (applies to `create backend` and full-stack `server/`; use JavaScript with Mongoose, or TypeScript with Prisma 7/8).
+- **PostgreSQL live runtime verification (Backend):** Generated Prisma 7 and Prisma 8 templates are verified via generator tests, `npm install`, schema/contract generation (`prisma generate` / `prisma contract emit`), TypeScript builds, and mocked ORM/DB runtime tests; live end-to-end execution against a running PostgreSQL server has not been verified in this workspace yet. Live client-server HTTP and Chrome browser CORS checks have been verified against MongoDB-backed full-stack projects.
 
 ---
 

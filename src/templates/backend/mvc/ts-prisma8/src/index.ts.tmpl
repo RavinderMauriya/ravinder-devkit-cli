@@ -1,4 +1,4 @@
-import dotenv from "dotenv";
+{{corsImport}}import dotenv from "dotenv";
 import express, {
   type Express,
   type NextFunction,
@@ -6,9 +6,9 @@ import express, {
   type Response,
 } from "express";
 import type { Server } from "node:http";
-import { connectDB, disconnectDB, pingDB } from "./config/database.js";
+import { connectDB, disconnectDB } from "./config/database.js";
 import requestLogger from "./middlewares/logger.js";
-import userRoutes from "./modules/user/user.routes.js";
+import apiRoutes from "./routes/index.js";
 
 const dotenvResult = dotenv.config();
 if (
@@ -42,39 +42,11 @@ function parsePort(rawPort = "5000"): number {
 function createApp({ isProduction }: { isProduction: boolean }): Express {
   const app = express();
 
-  app.use(express.json());
+  {{corsMiddleware}}app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   app.use(requestLogger);
 
-  app.get("/api/health/live", (_req: Request, res: Response) => {
-    res.status(200).json({
-      status: "ok",
-      uptimeSeconds: Math.floor(process.uptime()),
-      timestamp: new Date().toISOString(),
-    });
-  });
-
-  app.get("/api/health", async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const connected = await pingDB();
-      const dbStatus = connected ? "connected" : "disconnected";
-      const statusCode = connected ? 200 : 503;
-
-      res.status(statusCode).json({
-        status: connected ? "ok" : "degraded",
-        uptimeSeconds: Math.floor(process.uptime()),
-        timestamp: new Date().toISOString(),
-        database: {
-          status: dbStatus,
-          connected,
-        },
-      });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.use("/api/users", userRoutes);
+  app.use("/api", apiRoutes);
 
   app.use((_req: Request, res: Response) => {
     res.status(404).json({

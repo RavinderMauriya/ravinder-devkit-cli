@@ -338,21 +338,20 @@ function buildIndexCss({ architecture, styling }) {
 }
 
 /**
- * Generate a React + Vite frontend project (MVC or Modular) from validated configuration.
+ * Resolve validated React + Vite frontend template directories and rendering variables.
  *
- * @param {{ projectName: string, architecture?: string, language?: string, styling?: string, state?: string, router?: boolean, axios?: boolean, cwd?: string, _testHooks?: Parameters<typeof generateProjectFromTemplate>[0]["_testHooks"] }} options
- * @returns {Promise<{ projectName: string, targetDir: string, files: string[], templateConfig: ReturnType<typeof getFrontendTemplateConfig> }>}
+ * @param {{ projectName: string, packageName?: string, architecture?: string, language?: string, styling?: string, state?: string, router?: boolean, axios?: boolean }} options
+ * @returns {{ templateDir: string, extraTemplateDirs: string[], variables: Record<string, string>, templateConfig: ReturnType<typeof getFrontendTemplateConfig> }}
  */
-export async function generateFrontendProject({
+export function buildFrontendTemplateSource({
   projectName,
+  packageName = projectName,
   architecture = "mvc",
   language = "javascript",
   styling = "plain",
   state = "none",
   router = false,
   axios = false,
-  cwd = process.cwd(),
-  _testHooks,
 }) {
   const validatedOptions = validateFrontendOptions({
     architecture,
@@ -374,7 +373,7 @@ export async function generateFrontendProject({
   const isTailwind = validatedOptions.styling === "tailwind";
 
   const variables = {
-    projectName,
+    projectName: packageName,
     nodeEngine: templateConfig.nodeEngine,
     scriptsJson: formatJsonPropertyBlock(templateConfig.scripts),
     dependenciesJson: formatJsonPropertyBlock(templateConfig.dependencies),
@@ -403,12 +402,47 @@ export async function generateFrontendProject({
     ...buildNavbarVariables(validatedOptions),
   };
 
-  const result = await generateProjectFromTemplate({
+  return {
     templateDir,
     extraTemplateDirs,
+    variables,
+    templateConfig,
+  };
+}
+
+/**
+ * Generate a React + Vite frontend project (MVC or Modular) from validated configuration.
+ *
+ * @param {{ projectName: string, architecture?: string, language?: string, styling?: string, state?: string, router?: boolean, axios?: boolean, cwd?: string, _testHooks?: Parameters<typeof generateProjectFromTemplate>[0]["_testHooks"] }} options
+ * @returns {Promise<{ projectName: string, targetDir: string, files: string[], templateConfig: ReturnType<typeof getFrontendTemplateConfig> }>}
+ */
+export async function generateFrontendProject({
+  projectName,
+  architecture = "mvc",
+  language = "javascript",
+  styling = "plain",
+  state = "none",
+  router = false,
+  axios = false,
+  cwd = process.cwd(),
+  _testHooks,
+}) {
+  const source = buildFrontendTemplateSource({
+    projectName,
+    architecture,
+    language,
+    styling,
+    state,
+    router,
+    axios,
+  });
+
+  const result = await generateProjectFromTemplate({
+    templateDir: source.templateDir,
+    extraTemplateDirs: source.extraTemplateDirs,
     baseDir: cwd,
     projectName,
-    variables,
+    variables: source.variables,
     _testHooks,
   });
 
@@ -416,6 +450,6 @@ export async function generateFrontendProject({
     projectName,
     targetDir: result.targetDir,
     files: result.files,
-    templateConfig,
+    templateConfig: source.templateConfig,
   };
 }

@@ -506,3 +506,98 @@ test("parses Phase 4 frontend options (--language, --router, --axios) and enforc
       error instanceof CliError && /Invalid project name/.test(error.message)
   );
 });
+
+test("parses Phase 7 fullstack flags, case normalization, and --no-axios", () => {
+  assert.deepEqual(
+    parseCliArgs([
+      "create",
+      "fullstack",
+      "my-fullstack",
+      "--architecture",
+      "modular",
+      "--frontend-architecture",
+      "MVC",
+      "--backend-architecture",
+      "MODULAR",
+      "--language",
+      "javascript",
+      "--frontend-language",
+      "TypeScript",
+      "--backend-language",
+      "JavaScript",
+      "--styling",
+      "Tailwind",
+      "--state",
+      "Redux",
+      "--orm",
+      "mongoose",
+      "--database",
+      "mongodb",
+      "--router",
+      "--no-axios",
+      "--yes",
+      "--skip-install",
+    ]),
+    {
+      command: "create",
+      topic: null,
+      help: false,
+      flags: {
+        yes: true,
+        skipInstall: true,
+        architecture: "modular",
+        frontendArchitecture: "mvc",
+        backendArchitecture: "modular",
+        language: "javascript",
+        frontendLanguage: "typescript",
+        backendLanguage: "javascript",
+        styling: "tailwind",
+        state: "redux",
+        orm: "mongoose",
+        database: "mongodb",
+        router: true,
+        axios: false,
+      },
+      args: ["fullstack", "my-fullstack"],
+    }
+  );
+
+  assert.deepEqual(
+    parseCliArgs(["create", "fullstack", "app", "--axios"]),
+    {
+      command: "create",
+      topic: null,
+      help: false,
+      flags: {
+        yes: false,
+        skipInstall: false,
+        axios: true,
+      },
+      args: ["fullstack", "app"],
+    }
+  );
+
+  for (const argv of [
+    ["create", "fullstack", "app", "--axios", "--no-axios"],
+    ["create", "fullstack", "app", "--no-axios", "--axios"],
+    ["create", "fullstack", "app", "--no-axios", "--no-axios"],
+    ["create", "fullstack", "app", "--frontend-architecture", "mvc", "--frontend-architecture", "modular"],
+    ["create", "fullstack", "app", "--backend-architecture", "mvc", "--backend-architecture", "modular"],
+    ["create", "fullstack", "app", "--frontend-language", "javascript", "--frontend-language", "typescript"],
+    ["create", "fullstack", "app", "--backend-language", "javascript", "--backend-language", "typescript"],
+    ["create", "fullstack", "app", "--frontend-architecture"],
+    ["create", "fullstack", "app", "--backend-architecture", ""],
+    ["create", "fullstack", "app", "--frontend-language", "--yes"],
+    ["create", "fullstack", "app", "--backend-language", "-ts"],
+    ["create", "fullstack", "app", "--no-router"],
+    ["--frontend-architecture", "mvc"],
+    ["--backend-language", "typescript"],
+    ["--no-axios"],
+    ["help", "--frontend-language", "typescript"],
+    ["help", "create", "--no-axios"],
+    ["--version", "--backend-architecture", "modular"],
+    ["create", "--version", "--no-axios"],
+  ]) {
+    assert.throws(() => parseCliArgs(argv), CliError, `Expected failure for: ${argv.join(" ")}`);
+  }
+});

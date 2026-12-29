@@ -1,8 +1,8 @@
-import dotenv from "dotenv";
+{{corsImport}}import dotenv from "dotenv";
 import express from "express";
-import { connectDB, disconnectDB } from "./config/database.js";
+import { connectDB, disconnectDB, pingDB } from "./config/database.js";
 import requestLogger from "./middlewares/logger.js";
-import apiRoutes from "./routes/index.js";
+import userRoutes from "./modules/user/user.routes.js";
 
 const dotenvResult = dotenv.config();
 if (dotenvResult.error && dotenvResult.error.code !== "ENOENT") {
@@ -26,11 +26,39 @@ function parsePort(rawPort = "5000") {
 function createApp({ isProduction }) {
   const app = express();
 
-  app.use(express.json());
+  {{corsMiddleware}}app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   app.use(requestLogger);
 
-  app.use("/api", apiRoutes);
+  app.get("/api/health/live", (_req, res) => {
+    res.status(200).json({
+      status: "ok",
+      uptimeSeconds: Math.floor(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get("/api/health", async (_req, res, next) => {
+    try {
+      const connected = await pingDB();
+      const dbStatus = connected ? "connected" : "disconnected";
+      const statusCode = connected ? 200 : 503;
+
+      res.status(statusCode).json({
+        status: connected ? "ok" : "degraded",
+        uptimeSeconds: Math.floor(process.uptime()),
+        timestamp: new Date().toISOString(),
+        database: {
+          status: dbStatus,
+          connected,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.use("/api/users", userRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({

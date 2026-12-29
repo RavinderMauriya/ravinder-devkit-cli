@@ -31,6 +31,9 @@ export function resolveTargetRelativePath(templateRelativePath) {
   if (templateRelativePath === "env.tmpl") {
     return ".env";
   }
+  if (templateRelativePath === "gitignore.tmpl") {
+    return ".gitignore";
+  }
   if (templateRelativePath.endsWith(".tmpl")) {
     return templateRelativePath.slice(0, -".tmpl".length);
   }

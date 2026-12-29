@@ -2,8 +2,9 @@
 
 This document defines the official open-source release workflow for **RDK** (`ravinder-devkit-cli`).
 
-> **Current Pre-Release Status:**  
-> RDK is currently at **`0.2.0-beta`** in `package.json` (`"private"` has been removed, and canonical npm publishing metadata is configured). It remains **pre-release (`0.x`) software**: backend generation (Express 5 + Mongoose, Prisma 7, and Prisma 8 across MVC and Modular, JavaScript and TypeScript for Prisma) and frontend generation (React 19 + Vite 8 across MVC and Modular, JavaScript and TypeScript, with optional React Router, Axios, Tailwind CSS v4, and Redux Toolkit) are implemented, while `fullstack` generation is not implemented yet. **Planned dual-registry automation (GitHub Packages publishing, isolated staging helper, GitHub Actions workflows, and npm Trusted Publishing) is not implemented or verified yet.**
+> **Current Pre-1.0.0 Status:**
+>
+> RDK is currently prepared at **`0.2.0`** in `package.json` (`"private"` is removed, and canonical npm publishing metadata is configured). It remains **pre-`1.0.0` (`0.x`) development software**: backend generation (Express 5 + Mongoose, Prisma 7, and Prisma 8 across MVC and Modular, JavaScript and TypeScript for Prisma), frontend generation (React 19 + Vite 8 across MVC and Modular, JavaScript and TypeScript, with optional React Router, Axios, Tailwind CSS v4, and Redux Toolkit), and full-stack generation (`rdk create fullstack`, separate `client/` and `server/` packages with preconfigured CORS and optional Axios) are implemented. **Planned dual-registry automation (GitHub Packages publishing, isolated staging helper, GitHub Actions workflows, and npm Trusted Publishing) is not implemented or verified yet.**
 
 ---
 
@@ -35,7 +36,7 @@ A release is split into three distinct phases so nothing is published prematurel
    npm pack --dry-run
    ```
 3. Verify the packed archive contains only intended files (`bin/rdk.js`, `src/`, `README.md`, `package.json`, `LICENSE`, and `NOTICE`) and contains **zero** `.env` files, `tests/`, `node_modules/`, or secrets.
-4. Test the packed tarball locally in a clean directory (e.g., installing the `.tgz` from `npm pack` or verifying `npx --no-install rdk --help`, `rdk create backend ...`, and `rdk create frontend ...`) before any public publish.
+4. Test the packed tarball locally in a clean directory (e.g., installing the `.tgz` from `npm pack` or verifying `npx --no-install rdk --help`, `rdk create backend ...`, `rdk create frontend ...`, and `rdk create fullstack ...`) before any public publish.
 
 ### Phase C — Tagging, Publishing, and GitHub Release (Actual Release)
 
@@ -75,7 +76,7 @@ A release is split into three distinct phases so nothing is published prematurel
 RDK follows **Semantic Versioning 2.0.0** (`MAJOR.MINOR.PATCH`):
 
 - **Current stage (`0.y.z` — Initial Development / Pre-Release):**
-  - `0.1.0` → current baseline version in `package.json`.
+  - `0.2.0` → current stable pre-`1.0.0` target version in `package.json` (following `0.1.0` and `0.2.0-beta`).
   - Under SemVer `0.x`, the public API, CLI flags, and generated template contracts are **not yet stable (`1.0.0`)**.
   - **PATCH (`0.1.x`, e.g. `0.1.0` → `0.1.1`):** Bug fixes in CLI parsing, template fixes, documentation accuracy, or non-breaking generated-code fixes.
   - **MINOR (`0.x.0`, e.g. `0.1.0` → `0.2.0`):** New features or intentional breaking changes during pre-release (for example, completing Mongoose full CRUD, unifying the API response contract, or adding `rdk create frontend` with React MVC/Modular, Tailwind CSS v4, and Redux Toolkit).
@@ -114,7 +115,7 @@ Before every release, verify `README.md` accurately reflects the released tarbal
 
 - Matches the exact commands, flags, defaults, and exit codes in `bin/rdk.js` and `src/`.
 - States accurate Node.js engine requirements for both the CLI (`>=20.0.0`) and each generated stack (Mongoose `>=20.19.0`, Prisma 7 `^20.19.0 || ^22.12.0 || >=24.0.0`, Prisma 8 `^22.18.0 || ^24.11.0 || >=26.0.0` + PostgreSQL 15+, React frontend `^20.19.0 || >=22.12.0`).
-- Documents only implemented generators (`backend`, `frontend`), honestly marks unimplemented generators (`fullstack`) and planned styling/state packages, and avoids suggesting unsupported combinations (such as backend TypeScript + Mongoose, or backend flags with `create frontend`).
+- Documents implemented generators (`backend`, `frontend`, `fullstack`) accurately, explains defaults and precedence cleanly, and avoids suggesting unsupported combinations (such as backend TypeScript + Mongoose, fullstack-only flags on standalone commands, or backend flags with `create frontend`).
 - Lists verified npm scripts for generated projects (`dev`, `start`, `build` for backend TypeScript; `db:migrate` / `db:generate` / `db:deploy` for Prisma 7; `db:init` / `db:emit` / `db:plan` / `db:migrate` / `db:verify` for Prisma 8; `dev`, `typecheck` for frontend TypeScript, `build`, `preview` for React frontend).
 - Reflects the current installation/publishing state (`npx ravinder-devkit-cli` on npm as primary, any planned GitHub Packages mirror accurately described as not yet published and requiring auth, and warning against dual global `rdk` installs).
 
@@ -128,10 +129,10 @@ A public open-source npm release requires these root-level community and legal f
 |---|---|---|
 | `LICENSE` | Apache License 2.0 terms matching `"license": "Apache-2.0"` in `package.json` | **Created** (Copyright 2026 Ravinder Mauriya) |
 | `NOTICE` | Apache 2.0 attribution notice and generated-project independence note | **Created** (included in `package.json` `"files"`) |
-| `CHANGELOG.md` | Human-readable history of changes per version (`Keep a Changelog` format) | **Created** (`[Unreleased]` section) |
+| `CHANGELOG.md` | Human-readable history of changes per version (`Keep a Changelog` format) | **Created** (`[Unreleased]` and dated `0.2.0` / `0.2.0-beta` sections) |
 | `CONTRIBUTING.md` | How to set up locally, run `npm test`, follow RDK simplicity rules, and submit PRs | **Created** |
-| `SECURITY.md` | Private vulnerability reporting process and supported versions | **Created** (contains placeholder reporting notice; enable GitHub Private Vulnerability Reporting and update doc before release) |
-| `CODE_OF_CONDUCT.md` | Community behavior standards for issues and PRs (Contributor Covenant v2.1) | **Created** (contains placeholder reporting notice; add live maintainer contact and update doc before release) |
+| `SECURITY.md` | Private vulnerability reporting process and supported versions | **Created** (points to GitHub Security Advisories at `RavinderMauriya/ravinder-devkit-cli`; enable Private Vulnerability Reporting in repo settings) |
+| `CODE_OF_CONDUCT.md` | Community behavior standards for issues and PRs (Contributor Covenant v2.1) | **Created** (links to `RavinderMauriya/ravinder-devkit-cli`; add maintainer email contact if desired) |
 
 > **Pre-publication reminder:** Canonical `"repository"`, `"homepage"`, `"bugs"`, and `"publishConfig"` metadata are configured in `package.json` (`"private"` is absent). Before tagging a release or enabling GitHub Packages distribution, confirm `SECURITY.md` and `CODE_OF_CONDUCT.md` include live maintainer/repository reporting instructions.
 
@@ -229,21 +230,23 @@ Complete every applicable item in order before any release of `ravinder-devkit-c
 
 ### Package Contents, `bin`, and Template Hygiene
 - [ ] Verify `"bin": { "rdk": "./bin/rdk.js" }` points to `bin/rdk.js` with `#!/usr/bin/env node` on line 1.
-- [ ] Verify `"files": ["bin/", "src/", "README.md", "LICENSE", "NOTICE"]` covers all runtime modules, all 10 backend templates under `src/templates/backend/`, all frontend templates (MVC and Modular base templates plus Router, Axios, and Redux overlays) under `src/templates/frontend/`, and Apache 2.0 `LICENSE` + `NOTICE`.
+- [ ] Verify `"files": ["bin/", "src/", "README.md", "LICENSE", "NOTICE"]` covers all runtime modules, all 10 backend templates under `src/templates/backend/`, all frontend templates (MVC and Modular base templates plus Router, Axios, Tailwind, and Redux overlays) under `src/templates/frontend/`, fullstack root templates under `src/templates/fullstack/`, and Apache 2.0 `LICENSE` + `NOTICE`.
+- [ ] Confirm **all 15 `.gitignore` templates** (10 backend + 4 frontend + 1 fullstack) are stored as `gitignore.tmpl` and mapped cleanly to `.gitignore` during generation.
 - [ ] Confirm **no `.env` files or `.npmrc` auth tokens** exist anywhere inside `src/templates/` or tracked root files (only `env.tmpl` and `.env.example` should be in templates).
-- [ ] Confirm **no test artifacts** (`tests/mybed/`), `node_modules/`, or local debug logs are included in the tarball.
+- [ ] Confirm **no test artifacts** (`tests/mybed/`), accidental root lockfiles, `node_modules/`, or local debug logs are included in the tarball.
 - [ ] Run `npm pack --dry-run` and inspect every listed file path.
 
 ### Verification & Smoke Checks
 - [ ] Run `npm test` on a clean working tree and confirm all tests pass (`0` failures, `0` skipped).
-- [ ] Pack a local tarball (`npm pack`), install it globally or in an isolated test directory (`tests/mybed/`), and verify `rdk --version`, `rdk --help`, `rdk create backend ...`, and `rdk create frontend ...` work from the packed `bin` entry.
+- [ ] Pack a local tarball (`npm pack`), install/extract it in an isolated test directory (`tests/mybed/`), and verify `rdk --version`, `rdk --help`, `rdk create backend ...`, `rdk create frontend ...`, and `rdk create fullstack ...` work from the packed `bin` entry and generate `.gitignore` files cleanly.
 - [ ] Verify generated backend projects (Mongoose MVC/Modular and Prisma 7/8 MVC/Modular JS & TS) contain `.env`, `.env.example`, `.gitignore` (with `.env` ignored and `!.env.example` preserved), valid `package.json` scripts, and no RDK dependency.
 - [ ] Verify generated frontend projects (MVC/Modular JS & TS with Plain/Tailwind CSS and optional `--router`, `--axios`, `--state redux`) include valid `package.json` scripts (`typecheck` on TS), pass `npm run build`, generate `.env` / `.env.example` only when `--axios` is selected, and include no RDK dependency.
+- [ ] Verify generated full-stack projects (`client/` + `server/`) use `<name>-client` / `<name>-server` package names, preconfigure `CORS_ORIGIN=http://localhost:5173` on `server/` and `VITE_API_BASE_URL=http://localhost:5000/api` on `client/` (omitted with `--no-axios`), expose `npm --prefix` root scripts cleanly without workspaces/`concurrently`, install `server/` then `client/` sequentially, pass TS/Vite builds, and include `.gitignore` in root, `client/`, and `server/`.
 - [ ] Before calling a release **`1.0.0` stable**, verify live PostgreSQL 15+ migrations and HTTP CRUD for all 8 Prisma 7/8 combinations alongside live MongoDB CRUD for Mongoose MVC/Modular.
 
 ### Publish & Post-Release
 - [ ] Confirm npm 2FA is enabled for local publishes (or configure & verify CI OIDC Trusted Publishing before passing `--provenance`).
-- [ ] Increment `version` past any already-published version (`0.1.0`), create annotated Git tag `vX.Y.Z`, and push branch + tag.
+- [ ] Increment `version` past any already-published version (`0.1.0`, `0.2.0-beta`), create annotated Git tag `vX.Y.Z`, and push branch + tag.
 - [ ] Publish canonical `ravinder-devkit-cli` to `https://registry.npmjs.org` (`npm publish --access public`, adding `--tag beta` for pre-releases or `--provenance` only from verified CI).
 - [ ] *(Planned — not yet implemented)* Once the isolated staging workflow/script is added, stage a temporary copy with `"name": "@ravindermauriya/ravinder-devkit-cli"` and `"publishConfig": { "registry": "https://npm.pkg.github.com" }`, verify `npm pack --dry-run`, and publish the matching version and dist-tag to GitHub Packages without `--provenance`.
 - [ ] Confirm committed root `package.json` remains unchanged for npm (`ravinder-devkit-cli`), create the GitHub Release for `vX.Y.Z`, inspect `npm view ravinder-devkit-cli dist-tags`, and verify the published tag resolves cleanly (e.g., `npx ravinder-devkit-cli@beta --version` for `--tag beta` or `npx ravinder-devkit-cli --version` if published as `latest`).

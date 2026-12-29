@@ -30,6 +30,18 @@ export const compatibility = Object.freeze({
       engines: { node: ">=12" },
       testedVersions: ["18.0.10"],
     },
+    cors: {
+      packageName: "cors",
+      version: "2.8.6",
+      engines: { node: ">= 0.10" },
+      testedVersions: ["2.8.6"],
+    },
+    typesCors: {
+      packageName: "@types/cors",
+      version: "2.8.19",
+      dependencies: { "@types/node": "*" },
+      testedVersions: ["2.8.19"],
+    },
     pg: {
       packageName: "pg",
       version: "8.23.1",

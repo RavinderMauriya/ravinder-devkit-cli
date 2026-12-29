@@ -106,11 +106,13 @@ test("renderTemplate replaces known variables and maps tmpl files", () => {
   );
   assert.equal(shouldRenderTemplate("package.json.tmpl"), true);
   assert.equal(shouldRenderTemplate("env.tmpl"), true);
+  assert.equal(shouldRenderTemplate("gitignore.tmpl"), true);
   assert.equal(shouldRenderTemplate(".env.example"), true);
   assert.equal(shouldRenderTemplate("README.md"), true);
   assert.equal(shouldRenderTemplate("src/index.js"), false);
   assert.equal(resolveTargetRelativePath("package.json.tmpl"), "package.json");
   assert.equal(resolveTargetRelativePath("env.tmpl"), ".env");
+  assert.equal(resolveTargetRelativePath("gitignore.tmpl"), ".gitignore");
   assert.equal(resolveTargetRelativePath("src/index.js"), "src/index.js");
 });
 
@@ -1268,6 +1270,132 @@ test("generated index.js inline middleware, PORT validation, fail-fast startup, 
       /Database disconnect error: mock disconnect failure/
     );
     assert.doesNotMatch(shutdownResult.stderr, /UNHANDLED_REJECTION/);
+  } finally {
+    await cleanupTestRunDir(rootTemp);
+  }
+});
+
+test("generated cors: true backend registers cors before express.json() and respects CORS_ORIGIN fallback", async () => {
+  const rootTemp = await createTestRunDir("rdk-gen-cors-runtime-");
+  try {
+    const generated = await generateBackendProject({
+      projectName: "cors-runtime-api",
+      cors: true,
+      cwd: rootTemp,
+    });
+    const projectDir = generated.targetDir;
+    const nodeModulesDir = path.join(projectDir, "node_modules");
+
+    await fs.mkdir(path.join(nodeModulesDir, "dotenv"), { recursive: true });
+    await fs.writeFile(
+      path.join(nodeModulesDir, "dotenv", "package.json"),
+      JSON.stringify({ name: "dotenv", version: "18.0.10", type: "module", main: "index.js" }),
+      "utf8"
+    );
+    await fs.writeFile(
+      path.join(nodeModulesDir, "dotenv", "index.js"),
+      "export default { config() { return { parsed: {} }; } };\n",
+      "utf8"
+    );
+
+    await fs.mkdir(path.join(nodeModulesDir, "cors"), { recursive: true });
+    await fs.writeFile(
+      path.join(nodeModulesDir, "cors", "package.json"),
+      JSON.stringify({ name: "cors", version: "2.8.6", type: "module", main: "index.js" }),
+      "utf8"
+    );
+    await fs.writeFile(
+      path.join(nodeModulesDir, "cors", "index.js"),
+      [
+        "export default function cors(options = {}) {",
+        "  (globalThis.__rdkCorsOptions ??= []).push(options);",
+        "  return function corsMiddleware(_req, res, next) {",
+        "    res?.setHeader?.('Access-Control-Allow-Origin', options.origin);",
+        "    next?.();",
+        "  };",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+
+    await fs.mkdir(path.join(nodeModulesDir, "mongoose"), { recursive: true });
+    await fs.writeFile(
+      path.join(nodeModulesDir, "mongoose", "package.json"),
+      JSON.stringify({ name: "mongoose", version: "9.13.6", type: "module", main: "index.js" }),
+      "utf8"
+    );
+    await fs.writeFile(
+      path.join(nodeModulesDir, "mongoose", "index.js"),
+      [
+        "export default {",
+        "  connection: { readyState: 1 },",
+        "  async connect() {},",
+        "  async disconnect() {},",
+        "  Schema: class Schema { constructor() {} },",
+        "  model() { return {}; },",
+        "};",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+
+    await fs.mkdir(path.join(nodeModulesDir, "express"), { recursive: true });
+    await fs.writeFile(
+      path.join(nodeModulesDir, "express", "package.json"),
+      JSON.stringify({ name: "express", version: "5.3.0", type: "module", main: "index.js" }),
+      "utf8"
+    );
+    await fs.writeFile(
+      path.join(nodeModulesDir, "express", "index.js"),
+      [
+        "const middlewares = (globalThis.__rdkCorsMiddlewares ??= []);",
+        "export function Router() {",
+        "  return { get() {}, post() {}, patch() {}, delete() {}, use() {} };",
+        "}",
+        "export default function express() {",
+        "  return {",
+        "    use(...args) { if (typeof args[0] === 'function') middlewares.push(args[0]); },",
+        "    listen(_port, onListening) {",
+        "      queueMicrotask(() => onListening?.());",
+        "      return { once() {}, removeListener() {}, close(cb) { cb?.(null); } };",
+        "    },",
+        "  };",
+        "}",
+        "express.json = () => function jsonParser(_req, _res, next) { next?.(); };",
+        "express.urlencoded = () => function urlencodedParser(_req, _res, next) { next?.(); };",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+
+    const runner = path.join(rootTemp, "verify-cors.mjs");
+    await fs.writeFile(
+      runner,
+      [
+        'import assert from "node:assert/strict";',
+        'process.env.MONGODB_URI = "mongodb://localhost:27017/rdk";',
+        'delete process.env.CORS_ORIGIN;',
+        `await import(${JSON.stringify(pathToFileURL(path.join(projectDir, "src/index.js")).href)} + "?default=1");`,
+        'assert.equal(globalThis.__rdkCorsMiddlewares[0].name, "corsMiddleware");',
+        'assert.equal(globalThis.__rdkCorsMiddlewares[1].name, "jsonParser");',
+        'assert.deepEqual(globalThis.__rdkCorsOptions[0], { origin: "http://localhost:5173" });',
+        "const headers = {};",
+        "globalThis.__rdkCorsMiddlewares[0]({}, { setHeader(k, v) { headers[k] = v; } }, () => {});",
+        'assert.equal(headers["Access-Control-Allow-Origin"], "http://localhost:5173");',
+        'process.env.CORS_ORIGIN = "  https://app.example.com  ";',
+        `await import(${JSON.stringify(pathToFileURL(path.join(projectDir, "src/index.js")).href)} + "?custom=1");`,
+        'assert.deepEqual(globalThis.__rdkCorsOptions[1], { origin: "https://app.example.com" });',
+        "process.exit(0);",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+
+    const { stderr } = await execFileAsync(process.execPath, [runner], {
+      cwd: projectDir,
+    });
+    assert.equal(stderr, "");
   } finally {
     await cleanupTestRunDir(rootTemp);
   }

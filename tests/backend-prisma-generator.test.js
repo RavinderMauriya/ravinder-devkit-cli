@@ -1386,3 +1386,179 @@ test("Prisma project generation preserves rollback and destination safety rules"
     await cleanupTestRunDir(rootTemp);
   }
 });
+
+test("conditional CORS integration preserves standalone defaults and configures all 10 backend variants when enabled", async () => {
+  const rootTemp = await createTestRunDir("rdk-backend-cors-");
+  try {
+    const variants = [
+      { name: "mvc-mongoose", architecture: "mvc", language: "javascript", orm: "mongoose", prismaVersion: null, database: "mongodb", entry: "src/index.js" },
+      { name: "mod-mongoose", architecture: "modular", language: "javascript", orm: "mongoose", prismaVersion: null, database: "mongodb", entry: "src/index.js" },
+      { name: "mvc-js-p7", architecture: "mvc", language: "javascript", orm: "prisma", prismaVersion: "7", database: "postgresql", entry: "src/index.js" },
+      { name: "mvc-ts-p7", architecture: "mvc", language: "typescript", orm: "prisma", prismaVersion: "7", database: "postgresql", entry: "src/index.ts" },
+      { name: "mod-js-p7", architecture: "modular", language: "javascript", orm: "prisma", prismaVersion: "7", database: "postgresql", entry: "src/index.js" },
+      { name: "mod-ts-p7", architecture: "modular", language: "typescript", orm: "prisma", prismaVersion: "7", database: "postgresql", entry: "src/index.ts" },
+      { name: "mvc-js-p8", architecture: "mvc", language: "javascript", orm: "prisma", prismaVersion: "8", database: "postgresql", entry: "src/index.js" },
+      { name: "mvc-ts-p8", architecture: "mvc", language: "typescript", orm: "prisma", prismaVersion: "8", database: "postgresql", entry: "src/index.ts" },
+      { name: "mod-js-p8", architecture: "modular", language: "javascript", orm: "prisma", prismaVersion: "8", database: "postgresql", entry: "src/index.js" },
+      { name: "mod-ts-p8", architecture: "modular", language: "typescript", orm: "prisma", prismaVersion: "8", database: "postgresql", entry: "src/index.ts" },
+    ];
+
+    assert.equal(compatibility.packages.cors.version, "2.8.6");
+    assert.equal(compatibility.packages.typesCors.version, "2.8.19");
+
+    assert.throws(
+      () => getBackendTemplateConfig({ orm: "mongoose", cors: "yes" }),
+      CliError
+    );
+    await assert.rejects(
+      () =>
+        generateBackendProject({
+          projectName: "invalid-cors",
+          cors: "yes",
+          cwd: rootTemp,
+        }),
+      CliError
+    );
+
+    for (const variant of variants) {
+      // 1. Standalone default (cors: false)
+      const standaloneCfg = getBackendTemplateConfig({
+        architecture: variant.architecture,
+        language: variant.language,
+        orm: variant.orm,
+        prismaVersion: variant.prismaVersion,
+        database: variant.database,
+      });
+      assert.equal(Object.hasOwn(standaloneCfg.dependencies, "cors"), false);
+      assert.equal(Object.hasOwn(standaloneCfg.devDependencies, "@types/cors"), false);
+
+      const standaloneDir = path.join(rootTemp, "off");
+      await fs.mkdir(standaloneDir, { recursive: true });
+      const offResult = await generateBackendProject({
+        projectName: `${variant.name}-off`,
+        architecture: variant.architecture,
+        language: variant.language,
+        orm: variant.orm,
+        prismaVersion: variant.prismaVersion,
+        database: variant.database,
+        cwd: standaloneDir,
+      });
+
+      const offPkg = JSON.parse(
+        await fs.readFile(path.join(offResult.targetDir, "package.json"), "utf8")
+      );
+      assert.equal(Object.hasOwn(offPkg.dependencies, "cors"), false);
+      assert.equal(
+        Object.hasOwn(offPkg.devDependencies ?? {}, "@types/cors"),
+        false
+      );
+
+      const offIndex = await fs.readFile(
+        path.join(offResult.targetDir, variant.entry),
+        "utf8"
+      );
+      assert.doesNotMatch(offIndex, /import cors from/);
+      assert.doesNotMatch(offIndex, /app\.use\(cors/);
+      assert.doesNotMatch(offIndex, /\{\{cors/);
+
+      const offEnv = await fs.readFile(
+        path.join(offResult.targetDir, ".env"),
+        "utf8"
+      );
+      const offEnvExample = await fs.readFile(
+        path.join(offResult.targetDir, ".env.example"),
+        "utf8"
+      );
+      assert.doesNotMatch(offEnv, /CORS_ORIGIN/);
+      assert.doesNotMatch(offEnvExample, /CORS_ORIGIN/);
+      assert.doesNotMatch(offEnv, /\{\{cors/);
+
+      // 2. CORS enabled (cors: true)
+      const corsCfg = getBackendTemplateConfig({
+        architecture: variant.architecture,
+        language: variant.language,
+        orm: variant.orm,
+        prismaVersion: variant.prismaVersion,
+        database: variant.database,
+        cors: true,
+      });
+      assert.equal(corsCfg.cors, true);
+      assert.equal(corsCfg.dependencies.cors, "2.8.6");
+      assert.equal(
+        corsCfg.devDependencies["@types/cors"],
+        variant.language === "typescript" ? "2.8.19" : undefined
+      );
+
+      const corsDir = path.join(rootTemp, "on");
+      await fs.mkdir(corsDir, { recursive: true });
+      const onResult = await generateBackendProject({
+        projectName: `${variant.name}-on`,
+        architecture: variant.architecture,
+        language: variant.language,
+        orm: variant.orm,
+        prismaVersion: variant.prismaVersion,
+        database: variant.database,
+        cors: true,
+        cwd: corsDir,
+      });
+
+      assert.equal(
+        onResult.files.includes(variant.entry),
+        true,
+        `Expected ${variant.entry} for ${variant.name}`
+      );
+      assert.equal(
+        onResult.files.includes(`${variant.entry}.tmpl`),
+        false
+      );
+
+      const onPkg = JSON.parse(
+        await fs.readFile(path.join(onResult.targetDir, "package.json"), "utf8")
+      );
+      assert.equal(onPkg.dependencies.cors, "2.8.6");
+      if (variant.language === "typescript") {
+        assert.equal(onPkg.devDependencies["@types/cors"], "2.8.19");
+      } else {
+        assert.equal(
+          Object.hasOwn(onPkg.devDependencies ?? {}, "@types/cors"),
+          false
+        );
+      }
+
+      const onIndex = await fs.readFile(
+        path.join(onResult.targetDir, variant.entry),
+        "utf8"
+      );
+      assert.match(onIndex, /^import cors from "cors";/m);
+      assert.match(
+        onIndex,
+        /app\.use\(cors\(\{ origin: process\.env\.CORS_ORIGIN\?\.trim\(\) \|\| "http:\/\/localhost:5173" \}\)\);/
+      );
+      assert.doesNotMatch(onIndex, /\{\{cors/);
+
+      const corsPos = onIndex.indexOf("app.use(cors(");
+      const jsonPos = onIndex.indexOf("app.use(express.json());");
+      const routesPos = onIndex.indexOf('app.use("/api');
+      assert.ok(corsPos > -1 && jsonPos > corsPos);
+      assert.ok(routesPos === -1 || routesPos > jsonPos);
+
+      if (variant.language === "typescript") {
+        await assertTypeScriptProjectStructure(onResult.targetDir);
+      }
+
+      const onEnv = await fs.readFile(
+        path.join(onResult.targetDir, ".env"),
+        "utf8"
+      );
+      const onEnvExample = await fs.readFile(
+        path.join(onResult.targetDir, ".env.example"),
+        "utf8"
+      );
+      assert.match(onEnv, /^CORS_ORIGIN=http:\/\/localhost:5173$/m);
+      assert.match(onEnvExample, /^CORS_ORIGIN=http:\/\/localhost:5173$/m);
+      assert.doesNotMatch(onEnv, /\{\{cors/);
+    }
+  } finally {
+    await cleanupTestRunDir(rootTemp);
+  }
+});

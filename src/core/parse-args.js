@@ -11,9 +11,20 @@ const SUPPORTED_ENUM_VALUES = Object.freeze({
   database: new Set(["mongodb", "postgresql"]),
 });
 
+const ENUM_KEY_ALIASES = Object.freeze({
+  frontendArchitecture: "architecture",
+  backendArchitecture: "architecture",
+  frontendLanguage: "language",
+  backendLanguage: "language",
+});
+
 const STRING_OPTION_FLAGS = new Set([
   "--architecture",
+  "--frontend-architecture",
+  "--backend-architecture",
   "--language",
+  "--frontend-language",
+  "--backend-language",
   "--styling",
   "--state",
   "--orm",
@@ -25,7 +36,7 @@ function normalizeSupportedEnum(key, value) {
   if (typeof value !== "string") {
     return value;
   }
-  const allowed = SUPPORTED_ENUM_VALUES[key];
+  const allowed = SUPPORTED_ENUM_VALUES[ENUM_KEY_ALIASES[key] ?? key];
   if (!allowed) {
     return value;
   }
@@ -74,11 +85,39 @@ const STRING_OPTION_SPECS = [
     example: 'Example: "rdk create backend my-api --architecture modular --yes".',
   },
   {
+    key: "frontend-architecture",
+    flag: "--frontend-architecture",
+    allowed: '"mvc" or "modular"',
+    example:
+      'Example: "rdk create fullstack my-app --frontend-architecture modular --yes".',
+  },
+  {
+    key: "backend-architecture",
+    flag: "--backend-architecture",
+    allowed: '"mvc" or "modular"',
+    example:
+      'Example: "rdk create fullstack my-app --backend-architecture mvc --yes".',
+  },
+  {
     key: "language",
     flag: "--language",
     allowed: '"javascript" or "typescript"',
     example:
       'Example: "rdk create backend my-api --language typescript --orm prisma --prisma-version 8 --yes".',
+  },
+  {
+    key: "frontend-language",
+    flag: "--frontend-language",
+    allowed: '"javascript" or "typescript"',
+    example:
+      'Example: "rdk create fullstack my-app --frontend-language typescript --yes".',
+  },
+  {
+    key: "backend-language",
+    flag: "--backend-language",
+    allowed: '"javascript" or "typescript"',
+    example:
+      'Example: "rdk create fullstack my-app --backend-language typescript --prisma-version 8 --yes".',
   },
   {
     key: "styling",
@@ -117,7 +156,7 @@ const STRING_OPTION_SPECS = [
  * Parse raw CLI arguments into a normalized command descriptor.
  *
  * @param {string[]} argv
- * @returns {{ command: "help" | "version" | "create", topic: "root" | "create" | null, help: boolean, flags?: { yes: boolean, skipInstall: boolean, architecture?: string, language?: string, styling?: string, state?: string, orm?: string, prismaVersion?: string, database?: string, router?: boolean, axios?: boolean }, args: string[] }}
+ * @returns {{ command: "help" | "version" | "create", topic: "root" | "create" | null, help: boolean, flags?: { yes: boolean, skipInstall: boolean, architecture?: string, frontendArchitecture?: string, backendArchitecture?: string, language?: string, frontendLanguage?: string, backendLanguage?: string, styling?: string, state?: string, orm?: string, prismaVersion?: string, database?: string, router?: boolean, axios?: boolean }, args: string[] }}
  */
 export function parseCliArgs(argv) {
   if (!Array.isArray(argv)) {
@@ -137,7 +176,11 @@ export function parseCliArgs(argv) {
         yes: { type: "boolean", short: "y" },
         "skip-install": { type: "boolean" },
         architecture: { type: "string" },
+        "frontend-architecture": { type: "string" },
+        "backend-architecture": { type: "string" },
         language: { type: "string" },
+        "frontend-language": { type: "string" },
+        "backend-language": { type: "string" },
         styling: { type: "string" },
         state: { type: "string" },
         orm: { type: "string" },
@@ -145,6 +188,7 @@ export function parseCliArgs(argv) {
         database: { type: "string" },
         router: { type: "boolean" },
         axios: { type: "boolean" },
+        "no-axios": { type: "boolean" },
       },
     });
   } catch (error) {
@@ -173,7 +217,9 @@ export function parseCliArgs(argv) {
       continue;
     }
 
-    if (seenOptions.has(token.name)) {
+    const canonicalName = token.name === "no-axios" ? "axios" : token.name;
+
+    if (seenOptions.has(canonicalName)) {
       throw new CliError(
         `Duplicate option "${token.rawName}" cannot be specified more than once.`,
         {
@@ -182,7 +228,7 @@ export function parseCliArgs(argv) {
       );
     }
 
-    seenOptions.add(token.name);
+    seenOptions.add(canonicalName);
   }
 
   for (const spec of STRING_OPTION_SPECS) {
@@ -198,14 +244,19 @@ export function parseCliArgs(argv) {
     values.yes ||
       values["skip-install"] ||
       values.architecture !== undefined ||
+      values["frontend-architecture"] !== undefined ||
+      values["backend-architecture"] !== undefined ||
       values.language !== undefined ||
+      values["frontend-language"] !== undefined ||
+      values["backend-language"] !== undefined ||
       values.styling !== undefined ||
       values.state !== undefined ||
       values.orm !== undefined ||
       values["prisma-version"] !== undefined ||
       values.database !== undefined ||
       values.router !== undefined ||
-      values.axios !== undefined
+      values.axios !== undefined ||
+      values["no-axios"] !== undefined
   );
 
   if (values.version) {
@@ -238,7 +289,7 @@ export function parseCliArgs(argv) {
   if (positionals.length === 0) {
     if (hasCreateFlags) {
       throw new CliError(
-        'Project create options ("--yes", "--skip-install", "--architecture", "--language", "--styling", "--state", "--orm", "--prisma-version", "--database", "--router", "--axios") can only be used with "create".',
+        'Project create options ("--yes", "--skip-install", "--architecture", "--frontend-architecture", "--backend-architecture", "--language", "--frontend-language", "--backend-language", "--styling", "--state", "--orm", "--prisma-version", "--database", "--router", "--axios", "--no-axios") can only be used with "create".',
         {
           hint: 'Example: "rdk create backend my-api --yes" or "rdk create frontend my-frontend --yes".',
         }
@@ -305,8 +356,32 @@ export function parseCliArgs(argv) {
         values.architecture
       );
     }
+    if (values["frontend-architecture"] !== undefined) {
+      flags.frontendArchitecture = normalizeSupportedEnum(
+        "frontendArchitecture",
+        values["frontend-architecture"]
+      );
+    }
+    if (values["backend-architecture"] !== undefined) {
+      flags.backendArchitecture = normalizeSupportedEnum(
+        "backendArchitecture",
+        values["backend-architecture"]
+      );
+    }
     if (values.language !== undefined) {
       flags.language = normalizeSupportedEnum("language", values.language);
+    }
+    if (values["frontend-language"] !== undefined) {
+      flags.frontendLanguage = normalizeSupportedEnum(
+        "frontendLanguage",
+        values["frontend-language"]
+      );
+    }
+    if (values["backend-language"] !== undefined) {
+      flags.backendLanguage = normalizeSupportedEnum(
+        "backendLanguage",
+        values["backend-language"]
+      );
     }
     if (values.styling !== undefined) {
       flags.styling = normalizeSupportedEnum("styling", values.styling);
@@ -327,7 +402,9 @@ export function parseCliArgs(argv) {
       flags.router = Boolean(values.router);
     }
     if (values.axios !== undefined) {
-      flags.axios = Boolean(values.axios);
+      flags.axios = true;
+    } else if (values["no-axios"] !== undefined) {
+      flags.axios = false;
     }
 
     return {

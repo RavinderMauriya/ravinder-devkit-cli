@@ -80,11 +80,7 @@ async function collectTemplateFiles(templateRoot, currentDir = templateRoot) {
   return collected;
 }
 
-async function stageTemplateFiles({
-  stagingDir,
-  fileEntries,
-  variables,
-}) {
+async function stageTemplateFiles({ stagingDir, fileEntries, variables = {} }) {
   const stagingStat = await fs.lstat(stagingDir);
   if (stagingStat.isSymbolicLink() || !stagingStat.isDirectory()) {
     throw new CliError(`Invalid staging directory "${stagingDir}".`);
@@ -103,9 +99,9 @@ async function stageTemplateFiles({
 
     if (shouldRenderTemplate(entry.templateRelativePath)) {
       const raw = await fs.readFile(entry.sourcePath, "utf8");
-      const rendered = renderTemplate(raw, variables);
+      const rendered = renderTemplate(raw, entry.variables ?? variables);
 
-      if (entry.targetRelativePath === "package.json") {
+      if (path.posix.basename(entry.targetRelativePath) === "package.json") {
         try {
           JSON.parse(rendered);
         } catch (error) {
@@ -250,28 +246,62 @@ async function commitIntoExistingEmptyDirectory({
   }
 }
 
+function normalizeSourcePrefix(prefix = "") {
+  if (typeof prefix !== "string") {
+    throw new CliError("Template source prefix must be a string.");
+  }
+
+  const trimmed = prefix.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  if (trimmed.length === 0) {
+    return "";
+  }
+
+  const segments = trimmed.split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    throw new CliError(`Invalid template source prefix "${prefix}".`);
+  }
+
+  return segments.join("/");
+}
+
 /**
- * Generate a project safely from templateDir (and optional override directories) into baseDir/projectName using staging + atomic/exclusive commit.
+ * Generate a project safely from multiple template sources (e.g. root + client + server)
+ * into baseDir/projectName using single-root atomic staging and rollback.
  *
- * @param {{ templateDir: string, extraTemplateDirs?: string[], baseDir: string, projectName: string, variables?: Record<string, string>, _testHooks?: { afterStage?: (info: { stagingDir: string, targetDir: string }) => Promise<void> | void, copyFileImpl?: typeof fs.copyFile, mkdirImpl?: typeof fs.mkdir, renameImpl?: typeof fs.rename, rmImpl?: typeof fs.rm } }} options
+ * @param {{ sources: Array<{ prefix?: string, templateDir: string, extraTemplateDirs?: string[], variables?: Record<string, string> }>, baseDir: string, projectName: string, _testHooks?: { afterStage?: (info: { stagingDir: string, targetDir: string }) => Promise<void> | void, copyFileImpl?: typeof fs.copyFile, mkdirImpl?: typeof fs.mkdir, renameImpl?: typeof fs.rename, rmImpl?: typeof fs.rm } }} options
  * @returns {Promise<{ baseDir: string, targetDir: string, files: string[] }>}
  */
-export async function generateProjectFromTemplate({
-  templateDir,
-  extraTemplateDirs = [],
+export async function generateProjectFromSources({
+  sources,
   baseDir,
   projectName,
-  variables = {},
   _testHooks = {},
 }) {
+  if (!Array.isArray(sources) || sources.length === 0) {
+    throw new CliError("At least one template source is required.");
+  }
+
   const safeName = validateProjectName(projectName);
   const destination = await ensureSafeDestination(baseDir, safeName);
 
   const entryMap = new Map();
-  for (const dir of [templateDir, ...extraTemplateDirs]) {
-    const dirEntries = await collectTemplateFiles(dir);
-    for (const entry of dirEntries) {
-      entryMap.set(entry.targetRelativePath, entry);
+  for (const source of sources) {
+    const prefix = normalizeSourcePrefix(source.prefix ?? "");
+    const sourceVariables = source.variables ?? {};
+    const dirs = [source.templateDir, ...(source.extraTemplateDirs ?? [])];
+
+    for (const dir of dirs) {
+      const dirEntries = await collectTemplateFiles(dir);
+      for (const entry of dirEntries) {
+        const targetRelativePath = prefix
+          ? `${prefix}/${entry.targetRelativePath}`
+          : entry.targetRelativePath;
+        entryMap.set(targetRelativePath, {
+          ...entry,
+          targetRelativePath,
+          variables: sourceVariables,
+        });
+      }
     }
   }
 
@@ -289,7 +319,6 @@ export async function generateProjectFromTemplate({
     const stagedFiles = await stageTemplateFiles({
       stagingDir,
       fileEntries,
-      variables,
     });
 
     if (typeof _testHooks.afterStage === "function") {
@@ -357,4 +386,33 @@ export async function generateProjectFromTemplate({
       }
     }
   }
+}
+
+/**
+ * Generate a project safely from templateDir (and optional override directories) into baseDir/projectName using staging + atomic/exclusive commit.
+ *
+ * @param {{ templateDir: string, extraTemplateDirs?: string[], baseDir: string, projectName: string, variables?: Record<string, string>, _testHooks?: { afterStage?: (info: { stagingDir: string, targetDir: string }) => Promise<void> | void, copyFileImpl?: typeof fs.copyFile, mkdirImpl?: typeof fs.mkdir, renameImpl?: typeof fs.rename, rmImpl?: typeof fs.rm } }} options
+ * @returns {Promise<{ baseDir: string, targetDir: string, files: string[] }>}
+ */
+export async function generateProjectFromTemplate({
+  templateDir,
+  extraTemplateDirs = [],
+  baseDir,
+  projectName,
+  variables = {},
+  _testHooks = {},
+}) {
+  return generateProjectFromSources({
+    sources: [
+      {
+        prefix: "",
+        templateDir,
+        extraTemplateDirs,
+        variables,
+      },
+    ],
+    baseDir,
+    projectName,
+    _testHooks,
+  });
 }

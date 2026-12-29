@@ -58,13 +58,13 @@ representative at an online or offline event.
 
 ## Enforcement
 
-> **Pre-Publication Notice:** This repository is currently local-only and has not
-> yet been published to GitHub. An official maintainer reporting contact will be
-> added here once the public GitHub repository is published.
+> **Repository:** `https://github.com/RavinderMauriya/ravinder-devkit-cli`
+>
+> No separate maintainer reporting email address is configured in this file yet; refer to the repository maintainer profile or GitHub repository governance channels at `https://github.com/RavinderMauriya/ravinder-devkit-cli`.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement via the maintainer
-contact method configured upon public repository release.
+reported to the community leaders responsible for enforcement via the repository's
+configured maintainer contact channels.
 All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the

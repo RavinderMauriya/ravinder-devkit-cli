@@ -6,9 +6,11 @@ import { Readable } from "node:stream";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import zlib from "node:zlib";
 import { runCli } from "../src/commands/index.js";
 
 const execFileAsync = promisify(execFile);
+const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const BIN_PATH = fileURLToPath(new URL("../bin/rdk.js", import.meta.url));
 const PKG_PATH = fileURLToPath(new URL("../package.json", import.meta.url));
 const MYBED_DIR = fileURLToPath(new URL("./mybed", import.meta.url));
@@ -332,12 +334,12 @@ test("fails fast in non-TTY environment when create backend lacks --yes", async 
   }
 });
 
-test("returns exit code 1 with clear message for planned fullstack command", async () => {
+test("returns exit code 1 with TTY guidance when create fullstack runs non-interactively without --yes", async () => {
   const res = await runCliProcess(["create", "fullstack"]);
   assert.equal(res.exitCode, 1);
   assert.equal(res.stdout, "");
-  assert.match(res.stderr, /Error:.*fullstack.*planned for a future phase/i);
-  assert.match(res.stderr, /Hint:/);
+  assert.match(res.stderr, /Interactive prompts require a terminal \(TTY\)/i);
+  assert.match(res.stderr, /--yes/);
 });
 
 test("handles invalid commands, flags, project names, and non-empty directories safely", async () => {
@@ -757,7 +759,24 @@ test("handles empty project name, cased project type, and conflicting version fl
   ]);
   assert.equal(fullstackReduxRes.exitCode, 1);
   assert.equal(fullstackReduxRes.stdout, "");
-  assert.match(fullstackReduxRes.stderr, /planned for a future phase/i);
+  assert.match(
+    fullstackReduxRes.stderr,
+    /Interactive prompts require a terminal \(TTY\)/i
+  );
+
+  const invalidFullstackRes = await runCliProcess([
+    "create",
+    "fullstack",
+    "my-app",
+    "--backend-language",
+    "typescript",
+    "--orm",
+    "mongoose",
+    "--yes",
+  ]);
+  assert.equal(invalidFullstackRes.exitCode, 1);
+  assert.equal(invalidFullstackRes.stdout, "");
+  assert.match(invalidFullstackRes.stderr, /Error:/);
 
   for (const args of [
     ["create", "backend", "my-api", "--architecture", "invalid", "--yes"],
@@ -984,6 +1003,422 @@ test("interactive frontend CLI prompts support Redux state selection and default
     assert.equal(defaultCode, 0);
     assert.match(defaultStdout, /State:\s+none/);
     assert.match(defaultStdout, /Project creation cancelled\./);
+  } finally {
+    await cleanupTestRunDir(tempDir);
+  }
+});
+
+async function packNpmTarball(packDir) {
+  const npmExecPath =
+    process.env.npm_execpath &&
+    process.env.npm_execpath.toLowerCase().endsWith(".js")
+      ? process.env.npm_execpath
+      : path.join(
+          path.dirname(process.execPath),
+          "node_modules",
+          "npm",
+          "bin",
+          "npm-cli.js"
+        );
+
+  let hasNpmCliJs = false;
+  try {
+    await fs.access(npmExecPath);
+    hasNpmCliJs = true;
+  } catch {
+    hasNpmCliJs = false;
+  }
+
+  if (hasNpmCliJs) {
+    await execFileAsync(
+      process.execPath,
+      [npmExecPath, "pack", "--pack-destination", packDir],
+      { cwd: REPO_ROOT }
+    );
+  } else {
+    const command =
+      process.platform === "win32" ? process.env.ComSpec || "cmd.exe" : "npm";
+    const args =
+      process.platform === "win32"
+        ? ["/d", "/s", "/c", `npm pack --pack-destination "${packDir}"`]
+        : ["pack", "--pack-destination", packDir];
+    await execFileAsync(command, args, { cwd: REPO_ROOT });
+  }
+
+  const packedFiles = (await fs.readdir(packDir)).filter((name) =>
+    name.endsWith(".tgz")
+  );
+  assert.equal(packedFiles.length, 1);
+  return path.join(packDir, packedFiles[0]);
+}
+
+async function extractTarball(tgzPath, extractDir) {
+  const tar = zlib.gunzipSync(await fs.readFile(tgzPath));
+  const resolvedRoot = path.resolve(extractDir);
+  const entryPaths = [];
+  let offset = 0;
+
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) {
+      break;
+    }
+
+    const name = header
+      .subarray(0, 100)
+      .toString("utf8")
+      .replace(/\0.*$/, "");
+    const prefix = header
+      .subarray(345, 500)
+      .toString("utf8")
+      .replace(/\0.*$/, "");
+    const relPath = prefix ? `${prefix}/${name}` : name;
+    const typeFlag = header.subarray(156, 157).toString("utf8");
+    const size = Number.parseInt(
+      header
+        .subarray(124, 136)
+        .toString("utf8")
+        .replace(/\0.*$/, "")
+        .trim() || "0",
+      8
+    );
+    const dataStart = offset + 512;
+    const dataEnd = dataStart + size;
+    offset = dataStart + Math.ceil(size / 512) * 512;
+
+    if (typeFlag === "5" || (typeFlag && typeFlag !== "0" && typeFlag !== "\0")) {
+      continue;
+    }
+
+    const destPath = path.resolve(resolvedRoot, relPath);
+    const safeRel = path.relative(resolvedRoot, destPath);
+    if (!safeRel || safeRel.startsWith("..") || path.isAbsolute(safeRel)) {
+      throw new Error(`Refusing unsafe tarball entry path "${relPath}".`);
+    }
+
+    await fs.mkdir(path.dirname(destPath), { recursive: true });
+    await fs.writeFile(destPath, tar.subarray(dataStart, dataEnd));
+    entryPaths.push(relPath);
+  }
+
+  return entryPaths;
+}
+
+test("packed npm tarball includes all 14 gitignore templates and generates .gitignore for all backend and frontend templates", async () => {
+  const tempDir = await createTestRunDir("rdk-tarball-");
+  try {
+    const packDir = path.join(tempDir, "pack");
+    const extractDir = path.join(tempDir, "unpacked");
+    const outDir = path.join(tempDir, "generated");
+    await fs.mkdir(packDir, { recursive: true });
+    await fs.mkdir(extractDir, { recursive: true });
+    await fs.mkdir(outDir, { recursive: true });
+
+    const tgzPath = await packNpmTarball(packDir);
+    const entries = await extractTarball(tgzPath, extractDir);
+
+    const expectedTemplateDirs = [
+      "package/src/templates/backend/modular/js",
+      "package/src/templates/backend/modular/js-prisma7",
+      "package/src/templates/backend/modular/js-prisma8",
+      "package/src/templates/backend/modular/ts-prisma7",
+      "package/src/templates/backend/modular/ts-prisma8",
+      "package/src/templates/backend/mvc/js",
+      "package/src/templates/backend/mvc/js-prisma7",
+      "package/src/templates/backend/mvc/js-prisma8",
+      "package/src/templates/backend/mvc/ts-prisma7",
+      "package/src/templates/backend/mvc/ts-prisma8",
+      "package/src/templates/frontend/modular/js",
+      "package/src/templates/frontend/modular/ts",
+      "package/src/templates/frontend/mvc/js",
+      "package/src/templates/frontend/mvc/ts",
+    ];
+
+    for (const dir of expectedTemplateDirs) {
+      assert.equal(
+        entries.includes(`${dir}/gitignore.tmpl`),
+        true,
+        `Expected ${dir}/gitignore.tmpl in packed npm tarball`
+      );
+      assert.equal(
+        entries.includes(`${dir}/.gitignore`),
+        false,
+        `Unexpected raw .gitignore file ${dir}/.gitignore in packed npm tarball`
+      );
+    }
+
+    const packedBin = path.join(extractDir, "package", "bin", "rdk.js");
+    const matrix = [
+      ["be-mvc-mongoose", ["create", "backend", "be-mvc-mongoose", "--yes", "--skip-install"]],
+      ["be-mod-mongoose", ["create", "backend", "be-mod-mongoose", "--architecture", "modular", "--yes", "--skip-install"]],
+      ["be-mvc-js-p7", ["create", "backend", "be-mvc-js-p7", "--orm", "prisma", "--prisma-version", "7", "--yes", "--skip-install"]],
+      ["be-mvc-ts-p7", ["create", "backend", "be-mvc-ts-p7", "--language", "typescript", "--orm", "prisma", "--prisma-version", "7", "--yes", "--skip-install"]],
+      ["be-mod-js-p7", ["create", "backend", "be-mod-js-p7", "--architecture", "modular", "--orm", "prisma", "--prisma-version", "7", "--yes", "--skip-install"]],
+      ["be-mod-ts-p7", ["create", "backend", "be-mod-ts-p7", "--architecture", "modular", "--language", "typescript", "--orm", "prisma", "--prisma-version", "7", "--yes", "--skip-install"]],
+      ["be-mvc-js-p8", ["create", "backend", "be-mvc-js-p8", "--orm", "prisma", "--prisma-version", "8", "--yes", "--skip-install"]],
+      ["be-mvc-ts-p8", ["create", "backend", "be-mvc-ts-p8", "--language", "typescript", "--orm", "prisma", "--prisma-version", "8", "--yes", "--skip-install"]],
+      ["be-mod-js-p8", ["create", "backend", "be-mod-js-p8", "--architecture", "modular", "--orm", "prisma", "--prisma-version", "8", "--yes", "--skip-install"]],
+      ["be-mod-ts-p8", ["create", "backend", "be-mod-ts-p8", "--architecture", "modular", "--language", "typescript", "--orm", "prisma", "--prisma-version", "8", "--yes", "--skip-install"]],
+      ["fe-mvc-js", ["create", "frontend", "fe-mvc-js", "--yes", "--skip-install"]],
+      ["fe-mvc-ts", ["create", "frontend", "fe-mvc-ts", "--language", "typescript", "--axios", "--yes", "--skip-install"]],
+      ["fe-mod-js", ["create", "frontend", "fe-mod-js", "--architecture", "modular", "--router", "--yes", "--skip-install"]],
+      ["fe-mod-ts", ["create", "frontend", "fe-mod-ts", "--architecture", "modular", "--language", "typescript", "--styling", "tailwind", "--state", "redux", "--router", "--axios", "--yes", "--skip-install"]],
+    ];
+
+    for (const [name, args] of matrix) {
+      const { stdout, stderr } = await execFileAsync(
+        process.execPath,
+        [packedBin, ...args],
+        { cwd: outDir }
+      );
+      assert.equal(stderr, "");
+      assert.match(stdout, /Created \d+ files/);
+
+      const projectDir = path.join(outDir, name);
+      const gitignore = await fs.readFile(path.join(projectDir, ".gitignore"), "utf8");
+      assert.match(gitignore, /^node_modules\/$/m);
+      assert.match(gitignore, /^\.env$/m);
+      assert.match(gitignore, /^\.env\.\*$/m);
+      assert.match(gitignore, /^!\.env\.example$/m);
+
+      await assert.rejects(() => fs.stat(path.join(projectDir, "gitignore.tmpl")), {
+        code: "ENOENT",
+      });
+    }
+  } finally {
+    await cleanupTestRunDir(tempDir);
+  }
+});
+
+test("rejects fullstack-specific flags on standalone frontend/backend commands and preserves --no-axios on frontend", async () => {
+  const tempDir = await createTestRunDir("rdk-cli-fs-flags-");
+  try {
+    for (const [args, pattern] of [
+      [["create", "frontend", "my-ui", "--frontend-architecture", "modular", "--yes", "--skip-install"], /--frontend-architecture/],
+      [["create", "frontend", "my-ui", "--backend-architecture", "mvc", "--yes", "--skip-install"], /--backend-architecture/],
+      [["create", "frontend", "my-ui", "--frontend-language", "typescript", "--yes", "--skip-install"], /--frontend-language/],
+      [["create", "frontend", "my-ui", "--backend-language", "javascript", "--yes", "--skip-install"], /--backend-language/],
+      [["create", "backend", "my-api", "--frontend-architecture", "mvc", "--yes", "--skip-install"], /--frontend-architecture/],
+      [["create", "backend", "my-api", "--backend-architecture", "modular", "--yes", "--skip-install"], /--backend-architecture/],
+      [["create", "backend", "my-api", "--frontend-language", "typescript", "--yes", "--skip-install"], /--frontend-language/],
+      [["create", "backend", "my-api", "--backend-language", "javascript", "--yes", "--skip-install"], /--backend-language/],
+      [["create", "backend", "my-api", "--no-axios", "--yes", "--skip-install"], /--no-axios/],
+    ]) {
+      const res = await runCliProcess(args, tempDir);
+      assert.equal(res.exitCode, 1, `Expected exitCode 1 for ${args.join(" ")}`);
+      assert.match(res.stderr, pattern);
+    }
+
+    const noAxiosRes = await runCliProcess(
+      ["create", "frontend", "ui-no-axios", "--no-axios", "--yes", "--skip-install"],
+      tempDir
+    );
+    assert.equal(noAxiosRes.exitCode, 0);
+    assert.equal(noAxiosRes.stderr, "");
+    assert.match(noAxiosRes.stdout, /Created 9 files/);
+    await assert.rejects(() =>
+      fs.stat(path.join(tempDir, "ui-no-axios", ".env"))
+    );
+  } finally {
+    await cleanupTestRunDir(tempDir);
+  }
+});
+
+test("root and create --help document fullstack generator and fullstack flags", async () => {
+  const rootHelp = await runCliProcess(["--help"]);
+  assert.equal(rootHelp.exitCode, 0);
+  assert.equal(rootHelp.stderr, "");
+  assert.match(rootHelp.stdout, /fullstack\s+React \+ Express repository/i);
+
+  const createHelp = await runCliProcess(["create", "--help"]);
+  assert.equal(createHelp.exitCode, 0);
+  assert.equal(createHelp.stderr, "");
+  assert.match(createHelp.stdout, /fullstack \(implemented - React \+ Express\)/i);
+  assert.match(createHelp.stdout, /--frontend-architecture/);
+  assert.match(createHelp.stdout, /--backend-architecture/);
+  assert.match(createHelp.stdout, /--frontend-language/);
+  assert.match(createHelp.stdout, /--backend-language/);
+  assert.match(createHelp.stdout, /--no-axios/);
+});
+
+test("create fullstack supports --yes defaults, cross-flags, and --no-axios", async () => {
+  const tempDir = await createTestRunDir("rdk-cli-fs-");
+  try {
+    const defaultRes = await runCliProcess(
+      ["create", "fullstack", "fs-default", "--yes", "--skip-install"],
+      tempDir
+    );
+    assert.equal(defaultRes.exitCode, 0, defaultRes.stderr);
+    assert.equal(defaultRes.stderr, "");
+    assert.match(
+      defaultRes.stdout,
+      /Generating fs-default \(client: MVC\/javascript, server: MVC\/javascript\/mongoose\)/
+    );
+    assert.match(defaultRes.stdout, /Skipped dependency installation/);
+    assert.match(defaultRes.stdout, /npm run install:all/);
+    assert.match(defaultRes.stdout, /npm run server/);
+    assert.match(defaultRes.stdout, /npm run client/);
+
+    const defaultRootPkg = JSON.parse(
+      await fs.readFile(path.join(tempDir, "fs-default", "package.json"), "utf8")
+    );
+    assert.equal(defaultRootPkg.name, "fs-default");
+    assert.equal(defaultRootPkg.private, true);
+    assert.equal(defaultRootPkg.scripts["install:all"], "npm --prefix server install && npm --prefix client install");
+    assert.equal(defaultRootPkg.scripts["typecheck:client"], undefined);
+
+    const defaultClientPkg = JSON.parse(
+      await fs.readFile(path.join(tempDir, "fs-default", "client", "package.json"), "utf8")
+    );
+    assert.equal(defaultClientPkg.name, "fs-default-client");
+    assert.ok(defaultClientPkg.dependencies.axios);
+
+    const defaultServerPkg = JSON.parse(
+      await fs.readFile(path.join(tempDir, "fs-default", "server", "package.json"), "utf8")
+    );
+    assert.equal(defaultServerPkg.name, "fs-default-server");
+    assert.ok(defaultServerPkg.dependencies.mongoose);
+    assert.ok(defaultServerPkg.dependencies.cors);
+
+    const defaultClientEnv = await fs.readFile(
+      path.join(tempDir, "fs-default", "client", ".env"),
+      "utf8"
+    );
+    assert.match(defaultClientEnv, /^VITE_API_BASE_URL=http:\/\/localhost:5000\/api$/m);
+
+    const defaultServerEnv = await fs.readFile(
+      path.join(tempDir, "fs-default", "server", ".env"),
+      "utf8"
+    );
+    assert.match(defaultServerEnv, /^CORS_ORIGIN=http:\/\/localhost:5173$/m);
+
+    const mixedRes = await runCliProcess(
+      [
+        "create",
+        "fullstack",
+        "fs-mixed",
+        "--architecture",
+        "modular",
+        "--frontend-language",
+        "typescript",
+        "--backend-language",
+        "typescript",
+        "--prisma-version",
+        "8",
+        "--no-axios",
+        "--yes",
+        "--skip-install",
+      ],
+      tempDir
+    );
+    assert.equal(mixedRes.exitCode, 0, mixedRes.stderr);
+    assert.equal(mixedRes.stderr, "");
+
+    const mixedRootPkg = JSON.parse(
+      await fs.readFile(path.join(tempDir, "fs-mixed", "package.json"), "utf8")
+    );
+    assert.equal(mixedRootPkg.scripts["typecheck:client"], "npm --prefix client run typecheck");
+    assert.equal(
+      mixedRootPkg.scripts.build,
+      "npm --prefix server run build && npm --prefix client run build"
+    );
+
+    const mixedClientPkg = JSON.parse(
+      await fs.readFile(path.join(tempDir, "fs-mixed", "client", "package.json"), "utf8")
+    );
+    assert.equal(mixedClientPkg.dependencies.axios, undefined);
+    await assert.rejects(() =>
+      fs.stat(path.join(tempDir, "fs-mixed", "client", ".env"))
+    );
+
+    const mixedServerPkg = JSON.parse(
+      await fs.readFile(path.join(tempDir, "fs-mixed", "server", "package.json"), "utf8")
+    );
+    assert.ok(mixedServerPkg.dependencies.cors);
+    assert.ok(mixedServerPkg.devDependencies["@types/cors"]);
+    assert.ok(mixedServerPkg.dependencies["@prisma/orm-postgres"]);
+
+    const missingPrismaRes = await runCliProcess(
+      [
+        "create",
+        "fullstack",
+        "fs-missing-pv",
+        "--backend-language",
+        "typescript",
+        "--yes",
+        "--skip-install",
+      ],
+      tempDir
+    );
+    assert.equal(missingPrismaRes.exitCode, 1);
+    assert.match(missingPrismaRes.stderr, /--prisma-version/);
+  } finally {
+    await cleanupTestRunDir(tempDir);
+  }
+});
+
+test("packed npm tarball includes fullstack templates and generates .gitignore files", async () => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const execFileAsync = promisify(execFile);
+
+  const tempDir = await createTestRunDir("rdk-tarball-fs-");
+  try {
+    const packDir = path.join(tempDir, "pack");
+    const extractDir = path.join(tempDir, "extract");
+    const workDir = path.join(tempDir, "work");
+    await fs.mkdir(packDir, { recursive: true });
+    await fs.mkdir(extractDir, { recursive: true });
+    await fs.mkdir(workDir, { recursive: true });
+
+    const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+    const npmCmd = process.platform === "win32" ? "cmd.exe" : "npm";
+    const npmArgs =
+      process.platform === "win32"
+        ? ["/d", "/s", "/c", "npm", "pack", "--json", "--pack-destination", packDir]
+        : ["pack", "--json", "--pack-destination", packDir];
+
+    const { stdout: packStdout } = await execFileAsync(npmCmd, npmArgs, {
+      cwd: repoRoot,
+    });
+    const packMetadata = JSON.parse(packStdout);
+    const packEntry = Array.isArray(packMetadata)
+      ? packMetadata[0]
+      : packMetadata["ravinder-devkit-cli"] || Object.values(packMetadata)[0];
+    const tarballName = packEntry?.filename;
+    assert.ok(tarballName, "Expected npm pack to output tarball filename");
+
+    const packedPaths = (packEntry?.files || []).map((entry) => entry.path);
+    assert.ok(packedPaths.includes("src/templates/fullstack/package.json.tmpl"));
+    assert.ok(packedPaths.includes("src/templates/fullstack/gitignore.tmpl"));
+    assert.ok(packedPaths.includes("src/templates/fullstack/README.md"));
+
+    const relativeTarball = path.relative(extractDir, path.join(packDir, tarballName));
+    await execFileAsync("tar", ["-xzf", relativeTarball], {
+      cwd: extractDir,
+    });
+
+    const packedBin = path.join(extractDir, "package", "bin", "rdk.js");
+    const nodeRes = await execFileAsync(
+      process.execPath,
+      [packedBin, "create", "fullstack", "packed-fs-app", "--yes", "--skip-install"],
+      { cwd: workDir }
+    );
+    assert.match(nodeRes.stdout, /Created .*files/i);
+
+    const projectDir = path.join(workDir, "packed-fs-app");
+    for (const expectedGitignore of [
+      path.join(projectDir, ".gitignore"),
+      path.join(projectDir, "client", ".gitignore"),
+      path.join(projectDir, "server", ".gitignore"),
+    ]) {
+      const content = await fs.readFile(expectedGitignore, "utf8");
+      assert.match(content, /node_modules\//);
+    }
+
+    await assert.rejects(() =>
+      fs.stat(path.join(projectDir, "gitignore.tmpl"))
+    );
   } finally {
     await cleanupTestRunDir(tempDir);
   }

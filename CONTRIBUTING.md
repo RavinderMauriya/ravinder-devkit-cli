@@ -2,7 +2,7 @@
 
 Thank you for your interest in contributing to **Ravinder DevKit (RDK)** (`ravinder-devkit-cli`).
 
-RDK is currently a pre-release (`0.1.0`) CLI project focused on generating clean, readable Express 5 backend boilerplates.
+RDK is currently a `0.x` (`0.2.0`) CLI project focused on generating clean, readable Express 5 backend, React + Vite frontend, and full-stack (`client/` + `server/`) boilerplates.
 
 ## Guiding Principles
 
@@ -16,9 +16,11 @@ Generated code should feel lightweight and easy to understand:
 
 - **Node.js `>=20.0.0`** (for running the RDK CLI and `npm test`)
 - **Generated runtime requirements (when manually testing generated projects):**
-  - **Mongoose templates:** Node.js `>=20.19.0` and a local MongoDB instance
-  - **Prisma 7 templates:** Node.js `^20.19.0 || ^22.12.0 || >=24.0.0` and PostgreSQL
-  - **Prisma 8 templates:** Node.js `^22.18.0 || ^24.11.0 || >=26.0.0` and PostgreSQL 15+
+  - **Mongoose backend templates:** Node.js `>=20.19.0` and a local MongoDB instance
+  - **Prisma 7 backend templates:** Node.js `^20.19.0 || ^22.12.0 || >=24.0.0` and PostgreSQL
+  - **Prisma 8 backend templates:** Node.js `^22.18.0 || ^24.11.0 || >=26.0.0` and PostgreSQL 15+
+  - **React frontend templates:** Node.js `^20.19.0 || >=22.12.0`
+  - **Full-stack projects:** Combined frontend + backend requirements above
 
 ## Local Setup
 
@@ -52,10 +54,13 @@ ravinder-devkit-cli/
 ├── src/
 │   ├── commands/               # CLI commands and help/onboarding output
 │   ├── config/                 # Compatibility matrix and template package configs
-│   ├── core/                   # Argument parsing, validation, template rendering, safe staging
-│   ├── generators/             # Backend project generator
-│   ├── prompts/                # Interactive terminal prompts
-│   ├── templates/backend/      # MVC & Modular templates (Mongoose, Prisma 7, Prisma 8)
+│   ├── core/                   # Argument parsing, validation, template rendering, safe atomic staging
+│   ├── generators/             # Backend, frontend, and fullstack project generators
+│   ├── prompts/                # Interactive terminal prompts (backend, frontend, fullstack)
+│   ├── templates/
+│   │   ├── backend/            # MVC & Modular templates (Mongoose, Prisma 7, Prisma 8)
+│   │   ├── frontend/           # React + Vite MVC & Modular base templates and optional overlays
+│   │   └── fullstack/          # Root fullstack package.json, gitignore.tmpl, and README templates
 │   └── utils/                  # Errors, file-system safety, logger, naming checks
 └── tests/                      # Automated unit, CLI, and generator tests
 ```
