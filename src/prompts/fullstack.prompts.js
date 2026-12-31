@@ -334,25 +334,14 @@ export async function promptFullstackOptions(options = {}) {
           stdout
         );
 
-    const normalizedInitialOrm = hasOptionValue(initialOrm)
-      ? prevalidated.backend.orm
-      : null;
     const normalizedInitialDatabase = hasOptionValue(initialDatabase)
       ? prevalidated.backend.database
       : null;
 
-    const backendLanguageOptions =
-      normalizedInitialOrm === "mongoose" ||
-      normalizedInitialDatabase === "mongodb"
-        ? [{ key: "1", value: "javascript", label: "JavaScript (ESM)" }]
-        : [
-            { key: "1", value: "javascript", label: "JavaScript (ESM)" },
-            {
-              key: "2",
-              value: "typescript",
-              label: "TypeScript (ESM / NodeNext, Prisma only)",
-            },
-          ];
+    const backendLanguageOptions = [
+      { key: "1", value: "javascript", label: "JavaScript (ESM)" },
+      { key: "2", value: "typescript", label: "TypeScript (ESM / NodeNext)" },
+    ];
 
     const backendLanguage = hasBackendLanguage
       ? prevalidated.backend.language
@@ -364,7 +353,6 @@ export async function promptFullstackOptions(options = {}) {
         );
 
     const prismaOnly =
-      backendLanguage === "typescript" ||
       normalizedInitialDatabase === "postgresql" ||
       hasOptionValue(initialPrismaVersion);
 
@@ -372,16 +360,15 @@ export async function promptFullstackOptions(options = {}) {
       ? [{ key: "1", value: "prisma", label: "Prisma (PostgreSQL ORM)" }]
       : normalizedInitialDatabase === "mongodb"
         ? [{ key: "1", value: "mongoose", label: "Mongoose (MongoDB ODM)" }]
-        : [
-            { key: "1", value: "mongoose", label: "Mongoose (MongoDB)" },
-            { key: "2", value: "prisma", label: "Prisma (PostgreSQL)" },
-          ];
-
-    if (!hasOptionValue(initialOrm) && backendLanguage === "typescript") {
-      stdout.write(
-        "\nTypeScript currently supports Prisma only. Choose JavaScript to use Mongoose.\n"
-      );
-    }
+        : backendLanguage === "typescript"
+          ? [
+              { key: "1", value: "prisma", label: "Prisma (PostgreSQL)" },
+              { key: "2", value: "mongoose", label: "Mongoose (MongoDB)" },
+            ]
+          : [
+              { key: "1", value: "mongoose", label: "Mongoose (MongoDB)" },
+              { key: "2", value: "prisma", label: "Prisma (PostgreSQL)" },
+            ];
 
     const orm = hasOptionValue(initialOrm)
       ? prevalidated.backend.orm

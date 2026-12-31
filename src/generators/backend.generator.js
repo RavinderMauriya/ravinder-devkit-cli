@@ -44,7 +44,10 @@ export function buildBackendTemplateSource({
     new URL(`../templates/${templateConfig.templateSubdir}`, import.meta.url)
   );
 
-  const middlewareIndent = templateConfig.orm === "prisma" ? "  " : "";
+  const middlewareIndent =
+    templateConfig.orm === "prisma" || templateConfig.language === "typescript"
+      ? "  "
+      : "";
 
   const variables = {
     projectName: packageName,

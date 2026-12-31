@@ -247,7 +247,12 @@ export function validateBackendOptions(options = {}) {
       ? undefined
       : normalizeSupportedEnum(rawDatabase, SUPPORTED_BACKEND_OPTIONS.database);
   const orm =
-    explicitOrm ?? (database === "postgresql" ? "prisma" : "mongoose");
+    explicitOrm ??
+    (database === "postgresql"
+      ? "prisma"
+      : language === "typescript"
+        ? "prisma"
+        : "mongoose");
 
   if (
     typeof architecture !== "string" ||
@@ -312,20 +317,24 @@ export function validateBackendOptions(options = {}) {
     );
   }
 
+  if (
+    language === "typescript" &&
+    explicitOrm === undefined &&
+    database === "mongodb"
+  ) {
+    throw new CliError(
+      'Mongoose with TypeScript requires explicit ORM selection ("--orm mongoose").',
+      {
+        hint: 'Pass "--language typescript --orm mongoose" for MongoDB, or "--orm prisma --prisma-version 7|8" for PostgreSQL.',
+      }
+    );
+  }
+
   if (orm === "prisma" && resolvedDatabase !== "postgresql") {
     throw new CliError(
       `ORM "prisma" only supports database "postgresql" in this phase (received "${resolvedDatabase}").`,
       {
         hint: 'Pass "--database postgresql" with Prisma, or "--orm mongoose" for MongoDB.',
-      }
-    );
-  }
-
-  if (language === "typescript" && orm !== "prisma") {
-    throw new CliError(
-      'TypeScript is supported only with Prisma ("--orm prisma") in this phase.',
-      {
-        hint: 'Pass "--orm prisma --prisma-version 7|8" with TypeScript, or use JavaScript with Mongoose.',
       }
     );
   }
@@ -602,7 +611,7 @@ export function validateFullstackOptions(options = {}) {
       : normalizedDatabase === "postgresql"
         ? "prisma"
         : normalizedDatabase === "mongodb"
-          ? "mongoose"
+          ? undefined
           : normalizedBackendLanguage === "typescript"
             ? "prisma"
             : "mongoose";

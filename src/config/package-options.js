@@ -13,6 +13,12 @@ const TS_COMMON_DEV_DEPS = Object.freeze({
   typescript: compatibility.packages.typescript.version,
 });
 
+const MONGOOSE_TS_SCRIPTS = Object.freeze({
+  build: "tsc",
+  start: "node dist/index.js",
+  dev: "tsx watch src/index.ts",
+});
+
 const MONGOOSE_JS_BASE = Object.freeze({
   language: "javascript",
   orm: "mongoose",
@@ -28,6 +34,20 @@ const MONGOOSE_JS_BASE = Object.freeze({
     start: "node src/index.js",
     dev: "node --watch src/index.js",
   }),
+});
+
+const MONGOOSE_TS_BASE = Object.freeze({
+  language: "typescript",
+  orm: "mongoose",
+  prismaVersion: null,
+  database: "mongodb",
+  nodeEngine: compatibility.node.backendMongooseMinimum,
+  dependencies: Object.freeze({
+    ...COMMON_RUNTIME_DEPS,
+    mongoose: compatibility.packages.mongoose.version,
+  }),
+  devDependencies: TS_COMMON_DEV_DEPS,
+  scripts: MONGOOSE_TS_SCRIPTS,
 });
 
 const PRISMA7_DEPS = Object.freeze({
@@ -153,9 +173,19 @@ export const BACKEND_TEMPLATES = Object.freeze({
     templateSubdir: "backend/mvc/js",
     architecture: "mvc",
   }),
+  "mvc:typescript:mongoose:mongodb": Object.freeze({
+    ...MONGOOSE_TS_BASE,
+    templateSubdir: "backend/mvc/ts",
+    architecture: "mvc",
+  }),
   "modular:javascript:mongoose:mongodb": Object.freeze({
     ...MONGOOSE_JS_BASE,
     templateSubdir: "backend/modular/js",
+    architecture: "modular",
+  }),
+  "modular:typescript:mongoose:mongodb": Object.freeze({
+    ...MONGOOSE_TS_BASE,
+    templateSubdir: "backend/modular/ts",
     architecture: "modular",
   }),
   "mvc:javascript:prisma:7:postgresql": Object.freeze({
@@ -303,7 +333,7 @@ export function getBackendTemplateConfig(options = {}) {
     throw new CliError(
       `Unsupported backend combination: architecture="${architecture}", language="${language}", orm="${orm}", prismaVersion="${prismaVersion}", database="${resolvedDatabase}".`,
       {
-        hint: "Supported combinations: Mongoose + MongoDB (JavaScript), or Prisma 7/8 + PostgreSQL (JavaScript or TypeScript) across MVC or Modular.",
+        hint: "Supported combinations: Mongoose + MongoDB (JavaScript or TypeScript), or Prisma 7/8 + PostgreSQL (JavaScript or TypeScript) across MVC or Modular.",
       }
     );
   }

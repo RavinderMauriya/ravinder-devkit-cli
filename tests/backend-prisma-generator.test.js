@@ -610,10 +610,10 @@ test("generateBackendProject supports all four Prisma 8 combinations cleanly", a
   }
 });
 
-test("interactive Prisma prompt flows, partial flags, conflicts, and cancellation behave accurately", async () => {
+test("interactive Prisma and Mongoose TypeScript prompt flows, partial flags, conflicts, and cancellation behave accurately", async () => {
   const rootTemp = await createTestRunDir("rdk-prisma-prompt-");
   try {
-    // MVC + TypeScript + Prisma 8 (ORM offers Prisma only when TypeScript is chosen)
+    // MVC + TypeScript + Prisma 8 (ORM lists Prisma first as default while also offering Mongoose)
     const outTs = createMemoryOutput();
     const inTs = createMockInputStream(["ts-prisma8", "1", "2", "1", "2", "1", "y"]);
     const resTs = await promptBackendOptions({
@@ -641,19 +641,15 @@ test("interactive Prisma prompt flows, partial flags, conflicts, and cancellatio
         database: "postgresql",
       }
     );
-    assert.match(outTs.read(), /TypeScript \(ESM \/ NodeNext, Prisma only\)/);
-    const tsNote =
-      "TypeScript currently supports Prisma only. Choose JavaScript to use Mongoose.";
-    const tsNoteIdx = outTs.read().indexOf(tsNote);
-    const ormPromptIdx = outTs.read().indexOf("Select ORM:");
-    assert.ok(tsNoteIdx !== -1 && ormPromptIdx !== -1 && tsNoteIdx < ormPromptIdx);
+    assert.match(outTs.read(), /2\) TypeScript \(ESM \/ NodeNext\)/);
+    assert.doesNotMatch(outTs.read(), /Prisma only/);
+    assert.match(outTs.read(), /1\) Prisma \(PostgreSQL\)\r?\n\s+2\) Mongoose \(MongoDB\)/);
     assert.match(outTs.read(), /ORM:\s+Prisma 8/);
     assert.match(outTs.read(), /Database:\s+PostgreSQL/);
-    assert.doesNotMatch(outTs.read(), /Mongoose \(MongoDB\)/);
 
-    // Modular + TypeScript + Prisma 7 shows the same TypeScript note before Select ORM
+    // Modular + TypeScript + Prisma preserves default option 1 (Enter chooses Prisma)
     const outModTs = createMemoryOutput();
-    const inModTs = createMockInputStream(["mod-ts-p7", "2", "2", "1", "1", "1", "y"]);
+    const inModTs = createMockInputStream(["mod-ts-p7", "2", "2", "", "1", "1", "y"]);
     const resModTs = await promptBackendOptions({
       cwd: rootTemp,
       stdin: inModTs,
@@ -664,10 +660,55 @@ test("interactive Prisma prompt flows, partial flags, conflicts, and cancellatio
     assert.equal(resModTs.language, "typescript");
     assert.equal(resModTs.orm, "prisma");
     assert.equal(resModTs.prismaVersion, "7");
-    assert.match(outModTs.read(), /TypeScript \(ESM \/ NodeNext, Prisma only\)/);
-    const modTsNoteIdx = outModTs.read().indexOf(tsNote);
-    const modOrmIdx = outModTs.read().indexOf("Select ORM:");
-    assert.ok(modTsNoteIdx !== -1 && modOrmIdx !== -1 && modTsNoteIdx < modOrmIdx);
+    assert.match(outModTs.read(), /1\) Prisma \(PostgreSQL\)\r?\n\s+2\) Mongoose \(MongoDB\)/);
+
+    // MVC + TypeScript + Mongoose (choice 2 on Select ORM skips Prisma prompts)
+    const outMvcTsMongo = createMemoryOutput();
+    const inMvcTsMongo = createMockInputStream(["mvc-ts-mongo", "1", "2", "2", "1", "y"]);
+    const resMvcTsMongo = await promptBackendOptions({
+      cwd: rootTemp,
+      stdin: inMvcTsMongo,
+      stdout: outMvcTsMongo.stream,
+    });
+    assert.deepEqual(
+      {
+        confirmed: resMvcTsMongo.confirmed,
+        projectName: resMvcTsMongo.projectName,
+        architecture: resMvcTsMongo.architecture,
+        language: resMvcTsMongo.language,
+        orm: resMvcTsMongo.orm,
+        prismaVersion: resMvcTsMongo.prismaVersion,
+        database: resMvcTsMongo.database,
+      },
+      {
+        confirmed: true,
+        projectName: "mvc-ts-mongo",
+        architecture: "mvc",
+        language: "typescript",
+        orm: "mongoose",
+        prismaVersion: null,
+        database: "mongodb",
+      }
+    );
+    assert.doesNotMatch(outMvcTsMongo.read(), /Select Prisma version:/);
+    assert.match(outMvcTsMongo.read(), /ORM:\s+Mongoose/);
+    assert.match(outMvcTsMongo.read(), /Database:\s+MongoDB/);
+
+    // Preselected Mongoose allows choosing TypeScript interactively without locking to JS
+    const outPreMongo = createMemoryOutput();
+    const inPreMongo = createMockInputStream(["1", "2", "1", "y"]);
+    const resPreMongo = await promptBackendOptions({
+      initialProjectName: "pre-mongo-ts",
+      initialOrm: "mongoose",
+      cwd: rootTemp,
+      stdin: inPreMongo,
+      stdout: outPreMongo.stream,
+    });
+    assert.equal(resPreMongo.confirmed, true);
+    assert.equal(resPreMongo.language, "typescript");
+    assert.equal(resPreMongo.orm, "mongoose");
+    assert.equal(resPreMongo.database, "mongodb");
+    assert.match(outPreMongo.read(), /2\) TypeScript \(ESM \/ NodeNext\)/);
 
     // Modular + JavaScript + Prisma 7 + PostgreSQL
     const outMod = createMemoryOutput();
@@ -723,17 +764,17 @@ test("interactive Prisma prompt flows, partial flags, conflicts, and cancellatio
     assert.match(outCancel.read(), /Project creation cancelled/);
     assert.deepEqual(await fs.readdir(rootTemp), []);
 
-    // Unsupported flag combinations reject immediately before prompts
+    // Unsupported or incomplete flag combinations reject immediately before prompts
     await assert.rejects(
       () =>
         promptBackendOptions({
           initialLanguage: "typescript",
-          initialOrm: "mongoose",
+          initialDatabase: "mongodb",
           cwd: rootTemp,
           stdin: createMockInputStream([]),
           stdout: createMemoryOutput().stream,
         }),
-      (err) => err instanceof CliError && /TypeScript/.test(err.message)
+      (err) => err instanceof CliError && /explicit ORM selection/.test(err.message)
     );
     await assert.rejects(
       () =>
@@ -1387,12 +1428,14 @@ test("Prisma project generation preserves rollback and destination safety rules"
   }
 });
 
-test("conditional CORS integration preserves standalone defaults and configures all 10 backend variants when enabled", async () => {
+test("conditional CORS integration preserves standalone defaults and configures all 12 backend variants when enabled", async () => {
   const rootTemp = await createTestRunDir("rdk-backend-cors-");
   try {
     const variants = [
       { name: "mvc-mongoose", architecture: "mvc", language: "javascript", orm: "mongoose", prismaVersion: null, database: "mongodb", entry: "src/index.js" },
+      { name: "mvc-ts-mongoose", architecture: "mvc", language: "typescript", orm: "mongoose", prismaVersion: null, database: "mongodb", entry: "src/index.ts" },
       { name: "mod-mongoose", architecture: "modular", language: "javascript", orm: "mongoose", prismaVersion: null, database: "mongodb", entry: "src/index.js" },
+      { name: "mod-ts-mongoose", architecture: "modular", language: "typescript", orm: "mongoose", prismaVersion: null, database: "mongodb", entry: "src/index.ts" },
       { name: "mvc-js-p7", architecture: "mvc", language: "javascript", orm: "prisma", prismaVersion: "7", database: "postgresql", entry: "src/index.js" },
       { name: "mvc-ts-p7", architecture: "mvc", language: "typescript", orm: "prisma", prismaVersion: "7", database: "postgresql", entry: "src/index.ts" },
       { name: "mod-js-p7", architecture: "modular", language: "javascript", orm: "prisma", prismaVersion: "7", database: "postgresql", entry: "src/index.js" },

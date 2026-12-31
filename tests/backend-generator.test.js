@@ -1400,3 +1400,138 @@ test("generated cors: true backend registers cors before express.json() and resp
     await cleanupTestRunDir(rootTemp);
   }
 });
+
+const EXPECTED_MVC_TS_FILES = [
+  ".env",
+  ".env.example",
+  ".gitignore",
+  "package.json",
+  "README.md",
+  "src/config/database.ts",
+  "src/controllers/health.controller.ts",
+  "src/controllers/user.controller.ts",
+  "src/index.ts",
+  "src/middlewares/logger.ts",
+  "src/models/user.model.ts",
+  "src/routes/health.routes.ts",
+  "src/routes/index.ts",
+  "src/routes/user.routes.ts",
+  "src/services/health.service.ts",
+  "src/services/user.service.ts",
+  "src/utils/AppError.ts",
+  "src/utils/asyncHandler.ts",
+  "tsconfig.json",
+].sort();
+
+test("generateBackendProject supports Express MVC + Mongoose + TypeScript (standalone and CORS)", async () => {
+  const rootTemp = await createTestRunDir("rdk-mvc-ts-mongoose-");
+  try {
+    const offResult = await generateBackendProject({
+      projectName: "mvc-ts-api",
+      architecture: "mvc",
+      language: "typescript",
+      orm: "mongoose",
+      cwd: rootTemp,
+    });
+
+    assert.equal(offResult.files.length, 19);
+    assert.deepEqual([...offResult.files].sort(), EXPECTED_MVC_TS_FILES);
+
+    const offPkg = JSON.parse(
+      await fs.readFile(path.join(offResult.targetDir, "package.json"), "utf8")
+    );
+    assert.equal(offPkg.name, "mvc-ts-api");
+    assert.equal(offPkg.main, "dist/index.js");
+    assert.equal(offPkg.type, "module");
+    assert.equal(offPkg.engines.node, ">=20.19.0");
+    assert.deepEqual(offPkg.scripts, {
+      build: "tsc",
+      start: "node dist/index.js",
+      dev: "tsx watch src/index.ts",
+    });
+    assert.deepEqual(offPkg.dependencies, {
+      dotenv: compatibility.packages.dotenv.version,
+      express: compatibility.packages.express.version,
+      mongoose: compatibility.packages.mongoose.version,
+    });
+    assert.deepEqual(offPkg.devDependencies, {
+      "@types/express": compatibility.packages.typesExpress.version,
+      "@types/node": compatibility.packages.typesNode.version,
+      tsx: compatibility.packages.tsx.version,
+      typescript: compatibility.packages.typescript.version,
+    });
+    assert.equal(Object.hasOwn(offPkg.devDependencies, "@types/mongoose"), false);
+
+    const tsconfig = JSON.parse(
+      await fs.readFile(path.join(offResult.targetDir, "tsconfig.json"), "utf8")
+    );
+    assert.equal(tsconfig.compilerOptions.module, "NodeNext");
+    assert.equal(tsconfig.compilerOptions.moduleResolution, "NodeNext");
+    assert.equal(tsconfig.compilerOptions.strict, true);
+    assert.equal(tsconfig.compilerOptions.outDir, "dist");
+
+    const offIndex = await fs.readFile(
+      path.join(offResult.targetDir, "src/index.ts"),
+      "utf8"
+    );
+    assert.doesNotMatch(offIndex, /import cors from/);
+    assert.doesNotMatch(offIndex, /app\.use\(cors/);
+    assert.doesNotMatch(offIndex, /\{\{cors/);
+
+    const offEnv = await fs.readFile(
+      path.join(offResult.targetDir, ".env"),
+      "utf8"
+    );
+    assert.match(offEnv, /^MONGODB_URI=mongodb:\/\/localhost:27017\/rdk$/m);
+    assert.doesNotMatch(offEnv, /CORS_ORIGIN/);
+
+    const gitignore = await fs.readFile(
+      path.join(offResult.targetDir, ".gitignore"),
+      "utf8"
+    );
+    assert.match(gitignore, /^dist\/$/m);
+    assert.match(gitignore, /^\.env$/m);
+
+    const readme = await fs.readFile(
+      path.join(offResult.targetDir, "README.md"),
+      "utf8"
+    );
+    assert.match(readme, /Express\.js \(MVC\) \+ MongoDB \(Mongoose, TypeScript\)/);
+    assert.match(readme, /npm run build/);
+
+    const corsResult = await generateBackendProject({
+      projectName: "mvc-ts-cors-api",
+      architecture: "mvc",
+      language: "typescript",
+      orm: "mongoose",
+      cors: true,
+      cwd: rootTemp,
+    });
+    const corsPkg = JSON.parse(
+      await fs.readFile(path.join(corsResult.targetDir, "package.json"), "utf8")
+    );
+    assert.equal(corsPkg.dependencies.cors, compatibility.packages.cors.version);
+    assert.equal(
+      corsPkg.devDependencies["@types/cors"],
+      compatibility.packages.typesCors.version
+    );
+
+    const corsIndex = await fs.readFile(
+      path.join(corsResult.targetDir, "src/index.ts"),
+      "utf8"
+    );
+    assert.match(corsIndex, /^import cors from "cors";/m);
+    assert.match(
+      corsIndex,
+      /^\s{2}app\.use\(cors\(\{ origin: process\.env\.CORS_ORIGIN\?\.trim\(\) \|\| "http:\/\/localhost:5173" \}\)\);/m
+    );
+    assert.ok(corsIndex.indexOf("app.use(cors(") < corsIndex.indexOf("app.use(express.json())"));
+    const corsEnv = await fs.readFile(
+      path.join(corsResult.targetDir, ".env"),
+      "utf8"
+    );
+    assert.match(corsEnv, /^CORS_ORIGIN=http:\/\/localhost:5173$/m);
+  } finally {
+    await cleanupTestRunDir(rootTemp);
+  }
+});

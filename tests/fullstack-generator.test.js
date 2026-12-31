@@ -10,6 +10,7 @@ import { generateBackendProject } from "../src/generators/backend.generator.js";
 import { generateFrontendProject } from "../src/generators/frontend.generator.js";
 import { generateFullstackProject } from "../src/generators/fullstack.generator.js";
 import { promptFullstackOptions } from "../src/prompts/fullstack.prompts.js";
+import { CliError } from "../src/utils/errors.js";
 import { createLogger } from "../src/utils/logger.js";
 
 const MYBED_DIR = fileURLToPath(new URL("./mybed", import.meta.url));
@@ -296,6 +297,55 @@ test("generateFullstackProject supports independent architectures, languages, ov
     );
     assert.match(gammaServerEnv, /^CORS_ORIGIN=http:\/\/localhost:5173$/m);
     assert.match(gammaServerEnv, /^DATABASE_URL=/m);
+    // 4. Modular JS + Modular TS Mongoose server + MVC JS + MVC TS Mongoose server + --no-axios
+    const modTsMongo = await generateFullstackProject({
+      projectName: "delta-mongo-ts",
+      architecture: "modular",
+      frontendLanguage: "typescript",
+      backendLanguage: "typescript",
+      orm: "mongoose",
+      styling: "tailwind",
+      state: "redux",
+      router: true,
+      cwd: tempDir,
+    });
+    const deltaRootPkg = await readJson(path.join(modTsMongo.targetDir, "package.json"));
+    assert.equal(deltaRootPkg.scripts["typecheck:client"], "npm --prefix client run typecheck");
+    assert.equal(
+      deltaRootPkg.scripts.build,
+      "npm --prefix server run build && npm --prefix client run build"
+    );
+    const deltaServerPkg = await readJson(
+      path.join(modTsMongo.targetDir, "server", "package.json")
+    );
+    assert.equal(deltaServerPkg.name, "delta-mongo-ts-server");
+    assert.equal(deltaServerPkg.main, "dist/index.js");
+    assert.equal(deltaServerPkg.dependencies.mongoose, compatibility.packages.mongoose.version);
+    assert.equal(deltaServerPkg.dependencies.cors, compatibility.packages.cors.version);
+    assert.equal(deltaServerPkg.devDependencies["@types/cors"], compatibility.packages.typesCors.version);
+    assert.equal(Object.hasOwn(deltaServerPkg.devDependencies, "@types/mongoose"), false);
+    const deltaServerIndex = await fs.readFile(
+      path.join(modTsMongo.targetDir, "server", "src", "index.ts"),
+      "utf8"
+    );
+    assert.match(deltaServerIndex, /^import cors from "cors";/m);
+    assert.match(
+      deltaServerIndex,
+      /^\s{2}app\.use\(cors\(\{ origin: process\.env\.CORS_ORIGIN\?\.trim\(\) \|\| "http:\/\/localhost:5173" \}\)\);/m
+    );
+    assert.ok(deltaServerIndex.indexOf("app.use(cors(") < deltaServerIndex.indexOf("app.use(express.json())"));
+    const deltaServerEnv = await fs.readFile(
+      path.join(modTsMongo.targetDir, "server", ".env"),
+      "utf8"
+    );
+    assert.match(deltaServerEnv, /^CORS_ORIGIN=http:\/\/localhost:5173$/m);
+    assert.match(deltaServerEnv, /^MONGODB_URI=/m);
+    const deltaReadme = await fs.readFile(
+      path.join(modTsMongo.targetDir, "README.md"),
+      "utf8"
+    );
+    assert.match(deltaReadme, /Server: MODULAR \/ typescript \/ Mongoose \/ mongodb \/ cors/);
+    assert.match(deltaReadme, /Ensure local MongoDB is running/);
   } finally {
     await cleanupTestRunDir(tempDir);
   }
@@ -324,12 +374,31 @@ test("generateFullstackProject omits Axios client artifacts when axios is false 
 
     const rootReadme = await fs.readFile(path.join(result.targetDir, "README.md"), "utf8");
     assert.match(rootReadme, /--no-axios/);
+
+    const tsMongoNoAxios = await generateFullstackProject({
+      projectName: "ts-mongo-no-axios",
+      backendLanguage: "typescript",
+      orm: "mongoose",
+      axios: false,
+      cwd: tempDir,
+    });
+    const tsClientPkg = await readJson(
+      path.join(tsMongoNoAxios.targetDir, "client", "package.json")
+    );
+    assert.equal(tsClientPkg.dependencies.axios, undefined);
+    await assert.rejects(() => fs.stat(path.join(tsMongoNoAxios.targetDir, "client", ".env")));
+    const tsServerPkg = await readJson(
+      path.join(tsMongoNoAxios.targetDir, "server", "package.json")
+    );
+    assert.equal(tsServerPkg.dependencies.mongoose, compatibility.packages.mongoose.version);
+    assert.equal(tsServerPkg.dependencies.cors, compatibility.packages.cors.version);
+    assert.equal(tsServerPkg.devDependencies["@types/cors"], compatibility.packages.typesCors.version);
   } finally {
     await cleanupTestRunDir(tempDir);
   }
 });
 
-test("promptFullstackOptions supports defaults, TypeScript Prisma-only flow, partial flags, and cancellation", async () => {
+test("promptFullstackOptions supports defaults, TypeScript Prisma and Mongoose flows, partial flags, and cancellation", async () => {
   const tempDir = await createTestRunDir("rdk-fs-prompts-");
   try {
     // 1. Accept all defaults by sending blank lines
@@ -388,7 +457,80 @@ test("promptFullstackOptions supports defaults, TypeScript Prisma-only flow, par
     assert.equal(tsSelection.backend.database, "postgresql");
     assert.match(
       tsStreams.getStdout(),
-      /TypeScript currently supports Prisma only\. Choose JavaScript to use Mongoose\./
+      /1\) Prisma \(PostgreSQL\)\r?\n\s+2\) Mongoose \(MongoDB\)/
+    );
+    assert.doesNotMatch(
+      tsStreams.getStdout(),
+      /TypeScript currently supports Prisma only/
+    );
+
+    // 2b. Full interactive selections with TS backend + Mongoose (default option 1 stays Prisma if Enter pressed)
+    const tsMongoStreams = createCaptureStreams();
+    const tsMongoSelection = await promptFullstackOptions({
+      cwd: tempDir,
+      stdin: createMockInputStream([
+        "ts-mongo-fs", // project name
+        "1", // frontend mvc
+        "2", // frontend typescript
+        "1", // plain
+        "1", // none
+        "n", // router
+        "y", // axios
+        "2", // backend modular
+        "2", // backend typescript
+        "2", // orm mongoose
+        "1", // mongodb
+        "y", // confirm
+      ]),
+      stdout: tsMongoStreams.stdout,
+    });
+    assert.equal(tsMongoSelection.confirmed, true);
+    assert.equal(tsMongoSelection.projectName, "ts-mongo-fs");
+    assert.equal(tsMongoSelection.backend.architecture, "modular");
+    assert.equal(tsMongoSelection.backend.language, "typescript");
+    assert.equal(tsMongoSelection.backend.orm, "mongoose");
+    assert.equal(tsMongoSelection.backend.prismaVersion, null);
+    assert.equal(tsMongoSelection.backend.database, "mongodb");
+    assert.doesNotMatch(tsMongoStreams.getStdout(), /Select Prisma version:/);
+    assert.match(tsMongoStreams.getStdout(), /MODULAR \/ typescript \/ Mongoose \/ mongodb/);
+
+    // 2c. Preselected Mongoose ORM still allows selecting TypeScript backend interactively
+    const preMongoStreams = createCaptureStreams();
+    const preMongoSelection = await promptFullstackOptions({
+      initialProjectName: "pre-mongo-fs",
+      initialOrm: "mongoose",
+      cwd: tempDir,
+      stdin: createMockInputStream([
+        "1", // frontend mvc
+        "1", // frontend js
+        "1", // plain
+        "1", // none
+        "n", // router
+        "y", // axios
+        "1", // backend mvc
+        "2", // backend typescript
+        "1", // mongodb
+        "y", // confirm
+      ]),
+      stdout: preMongoStreams.stdout,
+    });
+    assert.equal(preMongoSelection.confirmed, true);
+    assert.equal(preMongoSelection.backend.language, "typescript");
+    assert.equal(preMongoSelection.backend.orm, "mongoose");
+    assert.match(preMongoStreams.getStdout(), /2\) TypeScript \(ESM \/ NodeNext\)/);
+
+    // 2d. Missing explicit ORM when --backend-language typescript and --database mongodb fails pre-validation
+    await assert.rejects(
+      () =>
+        promptFullstackOptions({
+          initialProjectName: "missing-orm-fs",
+          initialBackendLanguage: "typescript",
+          initialDatabase: "mongodb",
+          cwd: tempDir,
+          stdin: createMockInputStream([]),
+          stdout: createCaptureStreams().stdout,
+        }),
+      (err) => err instanceof CliError && /explicit ORM selection/.test(err.message)
     );
 
     // 3. Partial flags skip prompts and 'n' cancels confirmation

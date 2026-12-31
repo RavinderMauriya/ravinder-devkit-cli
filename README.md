@@ -18,7 +18,7 @@ Generated projects are built for a Vite-like developer experience:
 - Destination safety validation (rejects path traversal, Windows/project reserved names, non-empty targets, file collisions, and symbolic links) with atomic staging and rollback.
 - **Backend (`create backend`):**
   - Fail-fast database connection checks before binding the HTTP server, plus graceful `SIGINT`/`SIGTERM` shutdown.
-  - Common JSON API contract across all 10 backend combinations (`{ status: "ok", data }` on success; `{ status: "error", message }` on `4xx`/`5xx` without leaking stack traces).
+  - Common JSON API contract across all 12 backend combinations (`{ status: "ok", data }` on success; `{ status: "error", message }` on `4xx`/`5xx` without leaking stack traces).
   - Health & liveness endpoints (`GET /api/health/live`, `GET /api/health`) and full User CRUD (`GET /api/users`, `GET /api/users/:id`, `POST /api/users`, `PATCH /api/users/:id`, `DELETE /api/users/:id`).
 - **Frontend (`create frontend`):**
   - React 19 + Vite 8 templates in MVC (`src/pages/`, `src/components/`, `src/layouts/`, `src/routes/`, `src/services/`, `src/store/`) and Modular (`src/modules/`, flat `src/shared/`, `src/routes/`) architectures across JavaScript (JSX) and TypeScript (TSX).
@@ -39,12 +39,14 @@ Generated projects are built for a Vite-like developer experience:
 |---|---|---|---|
 | MVC | JavaScript | Mongoose | MongoDB |
 | Modular | JavaScript | Mongoose | MongoDB |
+| MVC | TypeScript | Mongoose | MongoDB |
+| Modular | TypeScript | Mongoose | MongoDB |
 | MVC | JavaScript | Prisma 7 / 8 | PostgreSQL |
 | Modular | JavaScript | Prisma 7 / 8 | PostgreSQL |
 | MVC | TypeScript | Prisma 7 / 8 | PostgreSQL |
 | Modular | TypeScript | Prisma 7 / 8 | PostgreSQL |
 
-> **Backend note:** TypeScript is currently supported only with Prisma (`--orm prisma` or `--database postgresql`), not with Mongoose.
+> **Backend note:** With `--language typescript`, the backend ORM defaults to Prisma (`--prisma-version` is required in `--yes` mode). Pass `--orm mongoose` explicitly to generate a Mongoose + TypeScript (MongoDB) backend.
 
 ### Frontend (`rdk create frontend`)
 
@@ -62,9 +64,9 @@ Generated projects are built for a Vite-like developer experience:
 | Layer | Directory & Package Name | Supported Options | Full-stack Defaults (`--yes`) |
 |---|---|---|---|
 | Frontend (`client/`) | `<project>-client` | MVC / Modular, JS / TS, Plain / Tailwind CSS, None / Redux, `--router`, `--axios` / `--no-axios` | `mvc`, `javascript`, `plain`, `none`, Router off, **Axios on** |
-| Backend (`server/`) | `<project>-server` | MVC / Modular, JS + Mongoose/MongoDB, JS/TS + Prisma 7/8 PostgreSQL, automatic `cors` | `mvc`, `javascript`, `mongoose`, `mongodb` (or `prisma` + `postgresql` when `--backend-language typescript`; requires `--prisma-version` in `--yes` mode) |
+| Backend (`server/`) | `<project>-server` | MVC / Modular, JS/TS + Mongoose/MongoDB, JS/TS + Prisma 7/8 PostgreSQL, automatic `cors` | `mvc`, `javascript`, `mongoose`, `mongodb` (or `prisma` + `postgresql` when `--backend-language typescript` without `--orm`, requiring `--prisma-version` in `--yes` mode; pass `--orm mongoose` explicitly for MongoDB + TypeScript) |
 
-> **Full-stack note:** Frontend TypeScript (`--frontend-language typescript`) does not affect backend ORM selection; only backend TypeScript requires Prisma (Mongoose + TypeScript remains unsupported).
+> **Full-stack note:** Frontend TypeScript (`--frontend-language typescript`) does not affect backend ORM selection. Backend TypeScript defaults to Prisma (`postgresql`) and requires explicit `--orm mongoose` when selecting MongoDB.
 
 ---
 
@@ -161,8 +163,12 @@ In non-TTY environments (or to skip prompts), pass `--yes` (`-y`):
 # Default: MVC + JavaScript + Mongoose + MongoDB (creates ./my-api)
 node bin/rdk.js create backend --yes
 
-# Explicit project name + Modular + Mongoose
+# Explicit project name + Modular + Mongoose (JavaScript)
 node bin/rdk.js create backend my-api --architecture modular --yes
+
+# Mongoose + TypeScript (MVC or Modular; explicit --orm mongoose required)
+node bin/rdk.js create backend my-api --language typescript --orm mongoose --yes
+node bin/rdk.js create backend my-api --architecture modular --language typescript --orm mongoose --yes
 
 # Prisma 7 + JavaScript (MVC)
 node bin/rdk.js create backend my-api --orm prisma --prisma-version 7 --yes
@@ -184,10 +190,10 @@ node bin/rdk.js create backend my-api --architecture mvc --language typescript -
 | `-y, --yes` | boolean | Skip prompts and apply defaults (required in non-TTY) |
 | `--skip-install` | boolean | Generate files without running `npm install` |
 | `--architecture <type>` | `mvc` (default), `modular` | Backend folder architecture (case-insensitive) |
-| `--language <lang>` | `javascript` (default), `typescript` | `typescript` is supported with Prisma only |
-| `--orm <orm>` | `mongoose` (default), `prisma` | Database ORM/ODM |
+| `--language <lang>` | `javascript` (default), `typescript` | `TypeScript` generates `NodeNext` TS (`build`, `dev`, `start`); defaults ORM to `prisma` unless `--orm mongoose` is passed |
+| `--orm <orm>` | `mongoose`, `prisma` | Database ORM/ODM (`mongoose` default for JS; `prisma` default for TS or inferred from `--database postgresql`) |
 | `--prisma-version <ver>` | `7`, `8` | Required when Prisma is selected in `--yes` mode |
-| `--database <db>` | `mongodb`, `postgresql` | Infers `mongoose` or `prisma` when `--orm` is omitted |
+| `--database <db>` | `mongodb`, `postgresql` | Infers `mongoose` (JS) or `prisma` when `--orm` is omitted; TS + `mongodb` requires explicit `--orm mongoose` |
 | `-h, --help` | boolean | Show command usage |
 
 ### Interactive Frontend Generation
@@ -257,6 +263,9 @@ node bin/rdk.js create fullstack my-app --frontend-architecture modular --fronte
 # Shared --architecture modular + TypeScript backend with Prisma 8 (client stays JS unless --frontend-language typescript or --language typescript is set)
 node bin/rdk.js create fullstack my-app --architecture modular --backend-language typescript --prisma-version 8 --yes
 
+# TypeScript client and Mongoose + TypeScript backend (--orm mongoose required for backend TS + MongoDB)
+node bin/rdk.js create fullstack my-app --frontend-language typescript --backend-language typescript --orm mongoose --yes
+
 # Opt out of Axios in client/ and skip npm install during generation
 node bin/rdk.js create fullstack my-app --no-axios --yes --skip-install
 ```
@@ -270,14 +279,14 @@ node bin/rdk.js create fullstack my-app --no-axios --yes --skip-install
 | `--architecture <type>` | `mvc` (default), `modular` | Shared architecture shorthand for both `client/` and `server/` |
 | `--frontend-architecture <type>` | `mvc`, `modular` | Overrides `--architecture` for `client/` |
 | `--backend-architecture <type>` | `mvc`, `modular` | Overrides `--architecture` for `server/` |
-| `--language <lang>` | `javascript` (default), `typescript` | Shared language shorthand (`typescript` applies Prisma requirement on `server/`) |
+| `--language <lang>` | `javascript` (default), `typescript` | Shared language shorthand (`typescript` applies TS to both packages; `server/` defaults to Prisma unless `--orm mongoose` is passed) |
 | `--frontend-language <lang>` | `javascript`, `typescript` | Overrides `--language` for `client/` |
-| `--backend-language <lang>` | `javascript`, `typescript` | Overrides `--language` for `server/` (`typescript` supports Prisma only) |
+| `--backend-language <lang>` | `javascript`, `typescript` | Overrides `--language` for `server/` (defaults to Prisma unless `--orm mongoose` is passed) |
 | `--styling <style>` | `plain` (default), `tailwind` | Frontend CSS setup in `client/` |
 | `--state <mode>` | `none` (default), `redux` | Frontend state management in `client/` |
-| `--orm <orm>` | `mongoose`, `prisma` | Backend ORM/ODM (`mongoose` default for JS; `prisma` inferred for TS or `--database postgresql`) |
+| `--orm <orm>` | `mongoose`, `prisma` | Backend ORM/ODM (`mongoose` default for JS; `prisma` default for TS or inferred from `--database postgresql`) |
 | `--prisma-version <ver>` | `7`, `8` | Required when Prisma is selected/inferred in `--yes` mode |
-| `--database <db>` | `mongodb`, `postgresql` | Infers `mongoose` or `prisma` when `--orm` is omitted |
+| `--database <db>` | `mongodb`, `postgresql` | Infers `mongoose` (JS) or `prisma` when `--orm` is omitted; backend TS + `mongodb` requires explicit `--orm mongoose` |
 | `--router` | boolean | Include React Router in `client/` (default: off) |
 | `--axios` | boolean | Include Axios API client (`VITE_API_BASE_URL`) in `client/` (default: **on** in fullstack) |
 | `--no-axios` | boolean | Disable Axios API client and `client/.env` in `client/` |
@@ -301,31 +310,32 @@ node bin/rdk.js create fullstack my-app --no-axios --yes --skip-install
 
 Separates routes, controllers, services, and data access by technical layer:
 
-- **Mongoose (JavaScript):**
+- **Mongoose (JavaScript / TypeScript):** Uses `.js` source files for JavaScript, or `.ts` source files with `tsconfig.json` (`NodeNext`), `tsc` (`npm run build`), `tsx` (`npm run dev`), `@types/express`, and `@types/node` for TypeScript (`mongoose` provides its own TypeScript types):
   ```text
   my-api/
   ├── src/
-  │   ├── config/database.js
+  │   ├── config/database.{js,ts}
   │   ├── controllers/
-  │   │   ├── health.controller.js
-  │   │   └── user.controller.js
-  │   ├── middlewares/logger.js
-  │   ├── models/user.model.js
+  │   │   ├── health.controller.{js,ts}
+  │   │   └── user.controller.{js,ts}
+  │   ├── middlewares/logger.{js,ts}
+  │   ├── models/user.model.{js,ts}
   │   ├── routes/
-  │   │   ├── health.routes.js
-  │   │   ├── index.js
-  │   │   └── user.routes.js
+  │   │   ├── health.routes.{js,ts}
+  │   │   ├── index.{js,ts}
+  │   │   └── user.routes.{js,ts}
   │   ├── services/
-  │   │   ├── health.service.js
-  │   │   └── user.service.js
+  │   │   ├── health.service.{js,ts}
+  │   │   └── user.service.{js,ts}
   │   ├── utils/
-  │   │   ├── AppError.js
-  │   │   └── asyncHandler.js
-  │   └── index.js
+  │   │   ├── AppError.{js,ts}
+  │   │   └── asyncHandler.{js,ts}
+  │   └── index.{js,ts}
   ├── .env
   ├── .env.example
   ├── .gitignore
   ├── package.json
+  ├── tsconfig.json         # (TypeScript only)
   └── README.md
   ```
 - **Prisma 7 (JavaScript / TypeScript):** Replaces `src/models/` with `prisma/schema.prisma` and `prisma.config.mjs` (JS) or `prisma.config.ts` + `tsconfig.json` (TS), and uses `.ts` source files when `--language typescript` is chosen.
@@ -335,23 +345,24 @@ Separates routes, controllers, services, and data access by technical layer:
 
 Groups feature logic by domain module under `src/modules/user/` with inline health routes in `src/index.{js,ts}`:
 
-- **Mongoose (JavaScript):**
+- **Mongoose (JavaScript / TypeScript):** Uses `.js` source files for JavaScript, or `.ts` source files with `tsconfig.json` (`NodeNext`), `npm run build` (`tsc`), and `tsx` (`npm run dev`) for TypeScript:
   ```text
   my-api/
   ├── src/
-  │   ├── config/database.js
-  │   ├── middlewares/logger.js
+  │   ├── config/database.{js,ts}
+  │   ├── middlewares/logger.{js,ts}
   │   ├── modules/user/
-  │   │   ├── user.controller.js
-  │   │   ├── user.model.js
-  │   │   ├── user.routes.js
-  │   │   └── user.service.js
-  │   ├── utils/asyncHandler.js
-  │   └── index.js
+  │   │   ├── user.controller.{js,ts}
+  │   │   ├── user.model.{js,ts}
+  │   │   ├── user.routes.{js,ts}
+  │   │   └── user.service.{js,ts}
+  │   ├── utils/asyncHandler.{js,ts}
+  │   └── index.{js,ts}
   ├── .env
   ├── .env.example
   ├── .gitignore
   ├── package.json
+  ├── tsconfig.json         # (TypeScript only)
   └── README.md
   ```
 - **Prisma 7 (JavaScript / TypeScript):** Omits `user.model.*`, adds `prisma/schema.prisma` and `prisma.config.{mjs,ts}` (plus `tsconfig.json` for TypeScript).
@@ -507,7 +518,7 @@ my-fullstack/
   - `POST /api/users` — Create user (`201`, `400` on validation error, `409` on duplicate email)
   - `PATCH /api/users/:id` — Update `name` and/or `email` (`200`, `400` on invalid ID/empty update/validation error, `404` if missing, `409` on duplicate email)
   - `DELETE /api/users/:id` — Delete user (`200` returning `{ id, deleted: true }`, `400` on invalid ID, `404` if missing)
-- **Common JSON envelope across all 10 combinations:**
+- **Common JSON envelope across all 12 combinations:**
   - Success: `{ "status": "ok", "data": ... }`
   - Error (`4xx` / `5xx`, including unmatched `404` routes): `{ "status": "error", "message": "..." }` (no stack traces leaked in responses)
 
@@ -597,8 +608,7 @@ my-fullstack/
 
 ## Limitations & Current Scope
 
-- **TypeScript + Mongoose (Backend):** Not supported in the current release (applies to `create backend` and full-stack `server/`; use JavaScript with Mongoose, or TypeScript with Prisma 7/8).
-- **PostgreSQL live runtime verification (Backend):** Generated Prisma 7 and Prisma 8 templates are verified via generator tests, `npm install`, schema/contract generation (`prisma generate` / `prisma contract emit`), TypeScript builds, and mocked ORM/DB runtime tests; live end-to-end execution against a running PostgreSQL server has not been verified in this workspace yet. Live client-server HTTP and Chrome browser CORS checks have been verified against MongoDB-backed full-stack projects.
+- **PostgreSQL live runtime verification (Backend):** Generated Prisma 7 and Prisma 8 templates are verified via generator tests, `npm install`, schema/contract generation (`prisma generate` / `prisma contract emit`), TypeScript builds, and mocked ORM/DB runtime tests; live end-to-end execution against a running PostgreSQL server has not been verified in this workspace yet. Live compilation, MongoDB startup/CRUD, HTTP endpoints, and CORS behavior have been verified against generated Mongoose (JavaScript and TypeScript) backend and full-stack projects.
 
 ---
 

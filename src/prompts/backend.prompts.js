@@ -19,16 +19,27 @@ function prevalidatePartialOptions({
   initialDatabase,
 }) {
   const hasExplicitOrm = hasOptionValue(initialOrm);
+  const normalizedLanguage =
+    typeof initialLanguage === "string"
+      ? initialLanguage.toLowerCase()
+      : initialLanguage;
+  const normalizedDatabase =
+    typeof initialDatabase === "string"
+      ? initialDatabase.toLowerCase()
+      : initialDatabase;
   const impliedOrm = hasExplicitOrm
     ? initialOrm
-    : initialLanguage === "typescript" ||
-        hasOptionValue(initialPrismaVersion) ||
-        initialDatabase === "postgresql"
+    : normalizedDatabase === "postgresql"
       ? "prisma"
-      : "mongoose";
+      : normalizedDatabase === "mongodb"
+        ? undefined
+        : normalizedLanguage === "typescript" ||
+            hasOptionValue(initialPrismaVersion)
+          ? "prisma"
+          : "mongoose";
 
   const candidate = {
-    orm: impliedOrm,
+    ...(impliedOrm !== undefined ? { orm: impliedOrm } : {}),
     requirePrismaVersion: false,
   };
 
@@ -261,17 +272,10 @@ export async function promptBackendOptions(options = {}) {
         stdout
       ));
 
-    const languageOptions =
-      preselected.orm === "mongoose" || preselected.database === "mongodb"
-        ? [{ key: "1", value: "javascript", label: "JavaScript (ESM)" }]
-        : [
-            { key: "1", value: "javascript", label: "JavaScript (ESM)" },
-            {
-              key: "2",
-              value: "typescript",
-              label: "TypeScript (ESM / NodeNext, Prisma only)",
-            },
-          ];
+    const languageOptions = [
+      { key: "1", value: "javascript", label: "JavaScript (ESM)" },
+      { key: "2", value: "typescript", label: "TypeScript (ESM / NodeNext)" },
+    ];
 
     const language =
       preselected.language ??
@@ -283,9 +287,7 @@ export async function promptBackendOptions(options = {}) {
       ));
 
     const prismaOnlyFromSelections =
-      language === "typescript" ||
-      preselected.database === "postgresql" ||
-      preselected.prismaVersion !== null;
+      preselected.database === "postgresql" || preselected.prismaVersion !== null;
 
     const ormOptions = prismaOnlyFromSelections
       ? [
@@ -303,16 +305,15 @@ export async function promptBackendOptions(options = {}) {
               label: "Mongoose (MongoDB ODM)",
             },
           ]
-        : [
-            { key: "1", value: "mongoose", label: "Mongoose (MongoDB)" },
-            { key: "2", value: "prisma", label: "Prisma (PostgreSQL)" },
-          ];
-
-    if (preselected.orm === null && language === "typescript") {
-      stdout.write(
-        "\nTypeScript currently supports Prisma only. Choose JavaScript to use Mongoose.\n"
-      );
-    }
+        : language === "typescript"
+          ? [
+              { key: "1", value: "prisma", label: "Prisma (PostgreSQL)" },
+              { key: "2", value: "mongoose", label: "Mongoose (MongoDB)" },
+            ]
+          : [
+              { key: "1", value: "mongoose", label: "Mongoose (MongoDB)" },
+              { key: "2", value: "prisma", label: "Prisma (PostgreSQL)" },
+            ];
 
     const orm =
       preselected.orm ??

@@ -34,12 +34,12 @@ export function getCreateHelpText() {
     "  --architecture <type>       Architecture: mvc (default) or modular",
     "  --frontend-architecture <t> Fullstack frontend architecture override: mvc or modular",
     "  --backend-architecture <t>  Fullstack backend architecture override: mvc or modular",
-    "  --language <lang>           Language: javascript (default) or typescript (backend Prisma only)",
+    "  --language <lang>           Language: javascript (default) or typescript (NodeNext TS on backend)",
     "  --frontend-language <lang>  Fullstack frontend language override: javascript or typescript",
     "  --backend-language <lang>   Fullstack backend language override: javascript or typescript",
     "  --styling <style>           Frontend styling: plain (default) or tailwind",
     "  --state <mode>              Frontend state management: none (default) or redux",
-    "  --orm <orm>                 Backend ORM: mongoose (default for JS) or prisma",
+    "  --orm <orm>                 Backend ORM: mongoose (default for JS) or prisma (default for TS)",
     "  --prisma-version <version>  Prisma version: 7 or 8 (required when --orm prisma)",
     "  --database <db>             Backend database: mongodb (Mongoose) or postgresql (Prisma)",
     "  --router                    Include React Router in frontend projects (default off)",
@@ -56,6 +56,7 @@ export function getCreateHelpText() {
     "  npx rdk create fullstack my-app --yes",
     "  npx rdk create fullstack my-app --frontend-language typescript --backend-language javascript --yes",
     "  npx rdk create fullstack my-app --architecture modular --backend-language typescript --prisma-version 8 --yes",
+    "  npx rdk create fullstack my-app --backend-language typescript --orm mongoose --yes",
     "  npx rdk create frontend",
     "  npx rdk create frontend my-frontend --yes",
     "  npx rdk create frontend my-frontend --architecture modular --styling tailwind --yes",
@@ -64,6 +65,7 @@ export function getCreateHelpText() {
     "  npx rdk create backend",
     "  npx rdk create backend my-api --yes",
     "  npx rdk create backend my-api --architecture modular --yes",
+    "  npx rdk create backend my-api --language typescript --orm mongoose --yes",
     "  npx rdk create backend my-api --orm prisma --prisma-version 7 --yes",
     "  npx rdk create backend my-api --architecture mvc --language typescript --orm prisma --prisma-version 8 --yes",
     "  npx rdk create backend my-api --architecture modular --language typescript --orm prisma --prisma-version 8 --yes --skip-install",
@@ -279,6 +281,46 @@ async function handleBackendCreate(args, context) {
       ...validatedOptions,
     };
   } else {
+    if (
+      flags.architecture !== undefined ||
+      flags.language !== undefined ||
+      flags.orm !== undefined ||
+      flags.prismaVersion !== undefined ||
+      flags.database !== undefined
+    ) {
+      const normalizedLanguage =
+        typeof flags.language === "string"
+          ? flags.language.toLowerCase()
+          : flags.language;
+      const normalizedDatabase =
+        typeof flags.database === "string"
+          ? flags.database.toLowerCase()
+          : flags.database;
+      const impliedOrm =
+        flags.orm !== undefined
+          ? flags.orm
+          : normalizedDatabase === "postgresql" ||
+              normalizedDatabase === "mongodb"
+            ? undefined
+            : normalizedLanguage === "typescript" ||
+                flags.prismaVersion !== undefined
+              ? "prisma"
+              : undefined;
+
+      validateBackendOptions({
+        architecture: flags.architecture,
+        language: flags.language,
+        orm: impliedOrm,
+        prismaVersion: flags.prismaVersion,
+        database: flags.database,
+        requirePrismaVersion: false,
+      });
+    }
+
+    if (initialProjectName !== undefined) {
+      await validateCreateCommandArgs(["backend", initialProjectName], cwd);
+    }
+
     if (!stdin?.isTTY) {
       throw new CliError(
         'Interactive prompts require a terminal (TTY). Pass "--yes" to use documented defaults.',
@@ -808,7 +850,7 @@ export async function handleCreateCommand(args, context) {
   throw new CliError(
     `Project type "${validated.type}" is not implemented yet (planned for a future phase).`,
     {
-      hint: 'Implemented project types: "frontend" (React MVC & Modular JS/TS) and "backend" (Express). Run "rdk create --help" for details.',
+      hint: 'Implemented project types: "frontend" (React MVC & Modular JS/TS), "backend" (Express), and "fullstack" (React + Express). Run "rdk create --help" for details.',
       exitCode: 1,
     }
   );

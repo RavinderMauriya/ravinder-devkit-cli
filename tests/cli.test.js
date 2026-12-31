@@ -96,6 +96,7 @@ test("displays root help and create help with exit code 0", async () => {
     assert.match(res.stdout, /--skip-install/);
     assert.match(res.stdout, /--architecture/);
     assert.match(res.stdout, /--language/);
+    assert.doesNotMatch(res.stdout, /Prisma only/i);
     assert.match(res.stdout, /--styling/);
     assert.match(res.stdout, /--state/);
     assert.match(res.stdout, /--orm/);
@@ -375,6 +376,40 @@ test("handles invalid commands, flags, project names, and non-empty directories 
     );
     assert.equal(frontendCollision.exitCode, 1);
     assert.match(frontendCollision.stderr, /already exists and is not empty/);
+
+    const backendNonTtyCollision = await runCliProcess(
+      ["create", "backend", "existing-app"],
+      tempDir
+    );
+    assert.equal(backendNonTtyCollision.exitCode, 1);
+    assert.match(backendNonTtyCollision.stderr, /already exists and is not empty/);
+    assert.doesNotMatch(
+      backendNonTtyCollision.stderr,
+      /Interactive prompts require a terminal/
+    );
+
+    const backendBadArch = await runCliProcess(
+      ["create", "backend", "fresh-api", "--architecture", "hexagonal"],
+      tempDir
+    );
+    assert.equal(backendBadArch.exitCode, 1);
+    assert.match(backendBadArch.stderr, /Unsupported backend architecture/);
+
+    const backendPartialConflict = await runCliProcess(
+      ["create", "backend", "fresh-api", "--orm", "mongoose", "--prisma-version", "8"],
+      tempDir
+    );
+    assert.equal(backendPartialConflict.exitCode, 1);
+    assert.match(backendPartialConflict.stderr, /--prisma-version/);
+
+    for (const validPartialArgs of [
+      ["create", "backend", "fresh-api", "--language", "typescript"],
+      ["create", "backend", "fresh-api", "--prisma-version", "8"],
+    ]) {
+      const partialTtyRes = await runCliProcess(validPartialArgs, tempDir);
+      assert.equal(partialTtyRes.exitCode, 1);
+      assert.match(partialTtyRes.stderr, /Interactive prompts require a terminal/);
+    }
 
     const backendCollision = await runCliProcess(
       ["create", "backend", "existing-app", "--yes", "--skip-install"],
@@ -716,82 +751,146 @@ test("handles empty project name, cased project type, and conflicting version fl
     await cleanupTestRunDir(tsTemp);
   }
 
-  for (const args of [
-    ["create", "frontend", "--orm", "prisma"],
-    ["create", "frontend", "--prisma-version", "8"],
-    ["create", "frontend", "--database", "postgresql"],
-  ]) {
-    const res = await runCliProcess(args);
-    assert.equal(res.exitCode, 1);
-    assert.equal(res.stdout, "");
-    assert.match(res.stderr, /not supported for "frontend"/);
-  }
+  const invalidCliTemp = await createTestRunDir("rdk-cli-invalid-");
+  try {
+    for (const args of [
+      ["create", "frontend", "--orm", "prisma"],
+      ["create", "frontend", "--prisma-version", "8"],
+      ["create", "frontend", "--database", "postgresql"],
+    ]) {
+      const res = await runCliProcess(args, invalidCliTemp);
+      assert.equal(res.exitCode, 1);
+      assert.equal(res.stdout, "");
+      assert.match(res.stderr, /not supported for "frontend"/);
+    }
 
-  const badStateRes = await runCliProcess([
-    "create",
-    "frontend",
-    "--state",
-    "zustand",
-    "--yes",
-  ]);
-  assert.equal(badStateRes.exitCode, 1);
-  assert.equal(badStateRes.stdout, "");
-  assert.match(badStateRes.stderr, /Unsupported frontend state/i);
+    const badStateRes = await runCliProcess(
+      ["create", "frontend", "--state", "zustand", "--yes", "--skip-install"],
+      invalidCliTemp
+    );
+    assert.equal(badStateRes.exitCode, 1);
+    assert.equal(badStateRes.stdout, "");
+    assert.match(badStateRes.stderr, /Unsupported frontend state/i);
 
-  for (const args of [
-    ["create", "backend", "my-api", "--styling", "tailwind", "--yes"],
-    ["create", "backend", "my-api", "--state", "redux", "--yes"],
-    ["create", "backend", "my-api", "--router", "--yes"],
-    ["create", "backend", "my-api", "--axios", "--yes"],
-  ]) {
-    const res = await runCliProcess(args);
-    assert.equal(res.exitCode, 1);
-    assert.equal(res.stdout, "");
-    assert.match(res.stderr, /Frontend option.*not supported for "backend"/);
-  }
+    for (const args of [
+      ["create", "backend", "my-api", "--styling", "tailwind", "--yes", "--skip-install"],
+      ["create", "backend", "my-api", "--state", "redux", "--yes", "--skip-install"],
+      ["create", "backend", "my-api", "--router", "--yes", "--skip-install"],
+      ["create", "backend", "my-api", "--axios", "--yes", "--skip-install"],
+    ]) {
+      const res = await runCliProcess(args, invalidCliTemp);
+      assert.equal(res.exitCode, 1);
+      assert.equal(res.stdout, "");
+      assert.match(res.stderr, /Frontend option.*not supported for "backend"/);
+    }
 
-  const fullstackReduxRes = await runCliProcess([
-    "create",
-    "fullstack",
-    "my-app",
-    "--state",
-    "redux",
-  ]);
-  assert.equal(fullstackReduxRes.exitCode, 1);
-  assert.equal(fullstackReduxRes.stdout, "");
-  assert.match(
-    fullstackReduxRes.stderr,
-    /Interactive prompts require a terminal \(TTY\)/i
-  );
+    const fullstackReduxRes = await runCliProcess(
+      ["create", "fullstack", "my-app", "--state", "redux"],
+      invalidCliTemp
+    );
+    assert.equal(fullstackReduxRes.exitCode, 1);
+    assert.equal(fullstackReduxRes.stdout, "");
+    assert.match(
+      fullstackReduxRes.stderr,
+      /Interactive prompts require a terminal \(TTY\)/i
+    );
 
-  const invalidFullstackRes = await runCliProcess([
-    "create",
-    "fullstack",
-    "my-app",
-    "--backend-language",
-    "typescript",
-    "--orm",
-    "mongoose",
-    "--yes",
-  ]);
-  assert.equal(invalidFullstackRes.exitCode, 1);
-  assert.equal(invalidFullstackRes.stdout, "");
-  assert.match(invalidFullstackRes.stderr, /Error:/);
+    const fsMongoNeedsExplicitOrm = await runCliProcess(
+      [
+        "create",
+        "fullstack",
+        "my-app",
+        "--backend-language",
+        "typescript",
+        "--database",
+        "mongodb",
+        "--yes",
+        "--skip-install",
+      ],
+      invalidCliTemp
+    );
+    assert.equal(fsMongoNeedsExplicitOrm.exitCode, 1);
+    assert.equal(fsMongoNeedsExplicitOrm.stdout, "");
+    assert.match(fsMongoNeedsExplicitOrm.stderr, /explicit ORM selection/);
 
-  for (const args of [
-    ["create", "backend", "my-api", "--architecture", "invalid", "--yes"],
-    ["create", "backend", "my-api", "--architecture"],
-    ["create", "backend", "my-api", "--orm", "prisma", "--yes"],
-    ["create", "backend", "my-api", "--language", "typescript", "--yes"],
-    ["create", "backend", "my-api", "--language", "typescript", "--orm", "mongoose", "--yes"],
-    ["create", "backend", "my-api", "--prisma-version", "8", "--yes"],
-    ["create", "backend", "my-api", "--orm", "prisma", "--prisma-version", "9", "--yes"],
-    ["create", "backend", "my-api", "--orm", "prisma", "--prisma-version", "7", "--database", "mongodb", "--yes"],
-  ]) {
-    const res = await runCliProcess(args);
-    assert.equal(res.exitCode, 1);
-    assert.equal(res.stdout, "");
-    assert.match(res.stderr, /Error:/);
+    const beMongoNeedsExplicitOrm = await runCliProcess(
+      [
+        "create",
+        "backend",
+        "my-api",
+        "--language",
+        "typescript",
+        "--database",
+        "mongodb",
+        "--yes",
+        "--skip-install",
+      ],
+      invalidCliTemp
+    );
+    assert.equal(beMongoNeedsExplicitOrm.exitCode, 1);
+    assert.equal(beMongoNeedsExplicitOrm.stdout, "");
+    assert.match(beMongoNeedsExplicitOrm.stderr, /explicit ORM selection/);
+
+    const beMongoPartialNonTty = await runCliProcess(
+      [
+        "create",
+        "backend",
+        "my-api",
+        "--language",
+        "typescript",
+        "--database",
+        "mongodb",
+      ],
+      invalidCliTemp
+    );
+    assert.equal(beMongoPartialNonTty.exitCode, 1);
+    assert.match(beMongoPartialNonTty.stderr, /explicit ORM selection/);
+
+    const beMongoValidPartialNonTty = await runCliProcess(
+      [
+        "create",
+        "backend",
+        "my-api",
+        "--language",
+        "typescript",
+        "--orm",
+        "mongoose",
+      ],
+      invalidCliTemp
+    );
+    assert.equal(beMongoValidPartialNonTty.exitCode, 1);
+    assert.match(
+      beMongoValidPartialNonTty.stderr,
+      /Interactive prompts require a terminal \(TTY\)/
+    );
+
+    const tsDefaultNeedsPrismaVersion = await runCliProcess(
+      ["create", "backend", "my-api", "--language", "typescript", "--yes", "--skip-install"],
+      invalidCliTemp
+    );
+    assert.equal(tsDefaultNeedsPrismaVersion.exitCode, 1);
+    assert.match(tsDefaultNeedsPrismaVersion.stderr, /--prisma-version/);
+
+    for (const args of [
+      ["create", "backend", "my-api", "--architecture", "invalid", "--yes", "--skip-install"],
+      ["create", "backend", "my-api", "--architecture"],
+      ["create", "backend", "my-api", "--orm", "prisma", "--yes", "--skip-install"],
+      ["create", "backend", "my-api", "--language", "typescript", "--yes", "--skip-install"],
+      ["create", "backend", "my-api", "--language", "typescript", "--orm", "mongoose", "--prisma-version", "8", "--yes", "--skip-install"],
+      ["create", "backend", "my-api", "--prisma-version", "8", "--yes", "--skip-install"],
+      ["create", "backend", "my-api", "--orm", "prisma", "--prisma-version", "9", "--yes", "--skip-install"],
+      ["create", "backend", "my-api", "--orm", "prisma", "--prisma-version", "7", "--database", "mongodb", "--yes", "--skip-install"],
+      ["create", "fullstack", "my-app", "--backend-language", "typescript", "--orm", "mongoose", "--prisma-version", "8", "--yes", "--skip-install"],
+    ]) {
+      const res = await runCliProcess(args, invalidCliTemp);
+      assert.equal(res.exitCode, 1);
+      assert.equal(res.stdout, "");
+      assert.match(res.stderr, /Error:/);
+    }
+
+    assert.deepEqual(await fs.readdir(invalidCliTemp), []);
+  } finally {
+    await cleanupTestRunDir(invalidCliTemp);
   }
 });
 
@@ -1104,7 +1203,7 @@ async function extractTarball(tgzPath, extractDir) {
   return entryPaths;
 }
 
-test("packed npm tarball includes all 14 gitignore templates and generates .gitignore for all backend and frontend templates", async () => {
+test("packed npm tarball includes all 16 gitignore templates and generates .gitignore for all backend and frontend templates", async () => {
   const tempDir = await createTestRunDir("rdk-tarball-");
   try {
     const packDir = path.join(tempDir, "pack");
@@ -1119,11 +1218,13 @@ test("packed npm tarball includes all 14 gitignore templates and generates .giti
 
     const expectedTemplateDirs = [
       "package/src/templates/backend/modular/js",
+      "package/src/templates/backend/modular/ts",
       "package/src/templates/backend/modular/js-prisma7",
       "package/src/templates/backend/modular/js-prisma8",
       "package/src/templates/backend/modular/ts-prisma7",
       "package/src/templates/backend/modular/ts-prisma8",
       "package/src/templates/backend/mvc/js",
+      "package/src/templates/backend/mvc/ts",
       "package/src/templates/backend/mvc/js-prisma7",
       "package/src/templates/backend/mvc/js-prisma8",
       "package/src/templates/backend/mvc/ts-prisma7",
@@ -1150,7 +1251,9 @@ test("packed npm tarball includes all 14 gitignore templates and generates .giti
     const packedBin = path.join(extractDir, "package", "bin", "rdk.js");
     const matrix = [
       ["be-mvc-mongoose", ["create", "backend", "be-mvc-mongoose", "--yes", "--skip-install"]],
+      ["be-mvc-ts-mongoose", ["create", "backend", "be-mvc-ts-mongoose", "--language", "typescript", "--orm", "mongoose", "--yes", "--skip-install"]],
       ["be-mod-mongoose", ["create", "backend", "be-mod-mongoose", "--architecture", "modular", "--yes", "--skip-install"]],
+      ["be-mod-ts-mongoose", ["create", "backend", "be-mod-ts-mongoose", "--architecture", "modular", "--language", "typescript", "--orm", "mongoose", "--yes", "--skip-install"]],
       ["be-mvc-js-p7", ["create", "backend", "be-mvc-js-p7", "--orm", "prisma", "--prisma-version", "7", "--yes", "--skip-install"]],
       ["be-mvc-ts-p7", ["create", "backend", "be-mvc-ts-p7", "--language", "typescript", "--orm", "prisma", "--prisma-version", "7", "--yes", "--skip-install"]],
       ["be-mod-js-p7", ["create", "backend", "be-mod-js-p7", "--architecture", "modular", "--orm", "prisma", "--prisma-version", "7", "--yes", "--skip-install"]],
@@ -1419,6 +1522,156 @@ test("packed npm tarball includes fullstack templates and generates .gitignore f
     await assert.rejects(() =>
       fs.stat(path.join(projectDir, "gitignore.tmpl"))
     );
+  } finally {
+    await cleanupTestRunDir(tempDir);
+  }
+});
+
+test("CLI supports Mongoose + TypeScript for backend (MVC & Modular) and fullstack with --yes and interactive prompts", async () => {
+  const tempDir = await createTestRunDir("rdk-cli-ts-mongoose-");
+  try {
+    const mvcRes = await runCliProcess(
+      [
+        "create",
+        "backend",
+        "mvc-ts-mongo",
+        "--language",
+        "typescript",
+        "--orm",
+        "mongoose",
+        "--yes",
+        "--skip-install",
+      ],
+      tempDir
+    );
+    assert.equal(mvcRes.exitCode, 0, mvcRes.stderr);
+    assert.equal(mvcRes.stderr, "");
+    assert.match(mvcRes.stdout, /MVC \/ typescript \/ mongoose \/ mongodb/);
+    assert.match(mvcRes.stdout, /Created 19 files/);
+    assert.match(mvcRes.stdout, /npm run dev/);
+
+    const mvcPkg = JSON.parse(
+      await fs.readFile(path.join(tempDir, "mvc-ts-mongo", "package.json"), "utf8")
+    );
+    assert.equal(mvcPkg.main, "dist/index.js");
+    assert.equal(mvcPkg.scripts.build, "tsc");
+    assert.equal(mvcPkg.scripts.start, "node dist/index.js");
+    assert.equal(Object.hasOwn(mvcPkg.devDependencies, "@types/mongoose"), false);
+
+    const modRes = await runCliProcess(
+      [
+        "create",
+        "backend",
+        "mod-ts-mongo",
+        "--architecture",
+        "modular",
+        "--language",
+        "typescript",
+        "--orm",
+        "mongoose",
+        "--yes",
+        "--skip-install",
+      ],
+      tempDir
+    );
+    assert.equal(modRes.exitCode, 0, modRes.stderr);
+    assert.equal(modRes.stderr, "");
+    assert.match(modRes.stdout, /MODULAR \/ typescript \/ mongoose \/ mongodb/);
+    assert.match(modRes.stdout, /Created 14 files/);
+
+    const fsMvcRes = await runCliProcess(
+      [
+        "create",
+        "fullstack",
+        "fs-ts-mongo",
+        "--backend-language",
+        "typescript",
+        "--orm",
+        "mongoose",
+        "--yes",
+        "--skip-install",
+      ],
+      tempDir
+    );
+    assert.equal(fsMvcRes.exitCode, 0, fsMvcRes.stderr);
+    assert.equal(fsMvcRes.stderr, "");
+    assert.match(
+      fsMvcRes.stdout,
+      /Generating fs-ts-mongo \(client: MVC\/javascript, server: MVC\/typescript\/mongoose\)/
+    );
+
+    const fsRootPkg = JSON.parse(
+      await fs.readFile(path.join(tempDir, "fs-ts-mongo", "package.json"), "utf8")
+    );
+    assert.equal(
+      fsRootPkg.scripts.build,
+      "npm --prefix server run build && npm --prefix client run build"
+    );
+    const fsServerPkg = JSON.parse(
+      await fs.readFile(
+        path.join(tempDir, "fs-ts-mongo", "server", "package.json"),
+        "utf8"
+      )
+    );
+    assert.ok(fsServerPkg.dependencies.mongoose);
+    assert.ok(fsServerPkg.dependencies.cors);
+    assert.ok(fsServerPkg.devDependencies["@types/cors"]);
+
+    const fsModNoAxiosRes = await runCliProcess(
+      [
+        "create",
+        "fullstack",
+        "fs-mod-ts-mongo",
+        "--architecture",
+        "modular",
+        "--frontend-language",
+        "typescript",
+        "--backend-language",
+        "typescript",
+        "--orm",
+        "mongoose",
+        "--no-axios",
+        "--yes",
+        "--skip-install",
+      ],
+      tempDir
+    );
+    assert.equal(fsModNoAxiosRes.exitCode, 0, fsModNoAxiosRes.stderr);
+    assert.match(
+      fsModNoAxiosRes.stdout,
+      /Generating fs-mod-ts-mongo \(client: MODULAR\/typescript, server: MODULAR\/typescript\/mongoose\)/
+    );
+    const fsModClientPkg = JSON.parse(
+      await fs.readFile(
+        path.join(tempDir, "fs-mod-ts-mongo", "client", "package.json"),
+        "utf8"
+      )
+    );
+    assert.equal(fsModClientPkg.dependencies.axios, undefined);
+
+    // Interactive backend CLI flow selecting TypeScript + Mongoose
+    let bePromptOut = "";
+    const beStdin = Readable.from(["2\n", "2\n", "2\n", "1\n", "y\n"]);
+    Object.defineProperty(beStdin, "isTTY", { value: true });
+    const beInteractiveCode = await runCli(
+      ["create", "backend", "prompt-ts-mongo", "--skip-install"],
+      {
+        cwd: tempDir,
+        io: {
+          stdin: beStdin,
+          stdout: {
+            write(chunk) {
+              bePromptOut += String(chunk);
+            },
+          },
+          stderr: { write() {} },
+        },
+      }
+    );
+    assert.equal(beInteractiveCode, 0);
+    assert.match(bePromptOut, /Language:\s+typescript/);
+    assert.match(bePromptOut, /ORM:\s+Mongoose/);
+    assert.match(bePromptOut, /Created 14 files/);
   } finally {
     await cleanupTestRunDir(tempDir);
   }

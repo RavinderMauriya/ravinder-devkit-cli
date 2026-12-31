@@ -330,6 +330,35 @@ test("validateBackendOptions supports Mongoose and Prisma 7/8 validation and Nod
   );
   assert.deepEqual(
     validateBackendOptions({
+      language: "typescript",
+      orm: "mongoose",
+    }),
+    {
+      architecture: "mvc",
+      language: "typescript",
+      orm: "mongoose",
+      prismaVersion: null,
+      database: "mongodb",
+    }
+  );
+  assert.deepEqual(
+    validateBackendOptions({
+      architecture: "MODULAR",
+      language: "TypeScript",
+      orm: "MONGOOSE",
+      database: "MongoDB",
+      nodeVersion: "20.19.0",
+    }),
+    {
+      architecture: "modular",
+      language: "typescript",
+      orm: "mongoose",
+      prismaVersion: null,
+      database: "mongodb",
+    }
+  );
+  assert.deepEqual(
+    validateBackendOptions({
       architecture: "MODULAR",
       language: "TypeScript",
       orm: "PRISMA",
@@ -346,6 +375,32 @@ test("validateBackendOptions supports Mongoose and Prisma 7/8 validation and Nod
     }
   );
 
+  assert.throws(
+    () =>
+      validateBackendOptions({
+        language: "typescript",
+        database: "mongodb",
+      }),
+    (err) => err instanceof CliError && /explicit ORM selection/.test(err.message)
+  );
+  // Mongoose preserves Phase 0 scaffolding compatibility in validateBackendOptions,
+  // while strict compatibility rejects <20.19.0 directly.
+  assert.doesNotThrow(() =>
+    validateBackendOptions({
+      language: "typescript",
+      orm: "mongoose",
+      nodeVersion: "20.18.9",
+    })
+  );
+  assert.throws(
+    () =>
+      validateNodeCompatibility(
+        { orm: "mongoose", language: "typescript" },
+        "20.18.9"
+      ),
+    CliError
+  );
+
   // Invalid architecture / ORM / database / TypeScript / version rules
   for (const invalid of [
     null,
@@ -359,7 +414,7 @@ test("validateBackendOptions supports Mongoose and Prisma 7/8 validation and Nod
     { orm: "mongoose", database: "postgresql" },
     { orm: "prisma", database: "mongodb", prismaVersion: "7" },
     { language: "typescript" },
-    { language: "typescript", orm: "mongoose" },
+    { language: "typescript", database: "mongodb" },
     { orm: "prisma" },
     { orm: "prisma", prismaVersion: "6" },
     { orm: "prisma", prismaVersion: "9" },
@@ -693,6 +748,58 @@ test("validateFullstackOptions resolves defaults, override precedence, backend i
     }
   );
 
+  // Backend TS with explicit Mongoose ORM is supported across MVC and Modular
+  assert.deepEqual(
+    validateFullstackOptions({
+      backendLanguage: "typescript",
+      orm: "mongoose",
+      nodeVersion: "20.19.0",
+    }),
+    {
+      frontend: {
+        architecture: "mvc",
+        language: "javascript",
+        styling: "plain",
+        state: "none",
+        router: false,
+        axios: true,
+      },
+      backend: {
+        architecture: "mvc",
+        language: "typescript",
+        orm: "mongoose",
+        prismaVersion: null,
+        database: "mongodb",
+      },
+    }
+  );
+  assert.deepEqual(
+    validateFullstackOptions({
+      backendArchitecture: "modular",
+      backendLanguage: "TypeScript",
+      orm: "MONGOOSE",
+      database: "MongoDB",
+      nodeVersion: "22.12.0",
+    }),
+    {
+      frontend: {
+        architecture: "mvc",
+        language: "javascript",
+        styling: "plain",
+        state: "none",
+        router: false,
+        axios: true,
+      },
+      backend: {
+        architecture: "modular",
+        language: "typescript",
+        orm: "mongoose",
+        prismaVersion: null,
+        database: "mongodb",
+      },
+    }
+  );
+
   // Interactive prompt pre-validation can omit prismaVersion temporarily
   assert.equal(
     validateFullstackOptions({
@@ -703,6 +810,16 @@ test("validateFullstackOptions resolves defaults, override precedence, backend i
     "prisma"
   );
 
+  assert.throws(
+    () =>
+      validateFullstackOptions({
+        backendLanguage: "typescript",
+        database: "mongodb",
+        nodeVersion: "22.12.0",
+      }),
+    (err) => err instanceof CliError && /explicit ORM selection/.test(err.message)
+  );
+
   for (const invalid of [
     null,
     [],
@@ -711,13 +828,14 @@ test("validateFullstackOptions resolves defaults, override precedence, backend i
     { language: "python", backendLanguage: "javascript" },
     { backendLanguage: "typescript" },
     { language: "typescript" },
+    { language: "typescript", database: "mongodb" },
     { database: "postgresql" },
-    { backendLanguage: "typescript", orm: "mongoose" },
     { backendLanguage: "typescript", database: "mongodb" },
     { orm: "prisma", database: "mongodb", prismaVersion: "7" },
     { orm: "mongoose", prismaVersion: "7" },
     { axios: "no" },
     { nodeVersion: "20.18.9" },
+    { backendLanguage: "typescript", orm: "mongoose", nodeVersion: "20.18.9" },
     { backendLanguage: "typescript", prismaVersion: "8", nodeVersion: "20.19.0" },
   ]) {
     assert.throws(() => validateFullstackOptions(invalid), CliError);
