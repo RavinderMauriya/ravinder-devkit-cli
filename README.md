@@ -93,7 +93,7 @@ Check the active dist-tags before installing or running:
 # Inspect currently published npm dist-tags
 npm view ravinder-devkit-cli dist-tags
 
-# Run with npx (latest stable tag once 0.2.0 is published)
+# Run with npx (latest stable tag once 1.0.0 is published)
 npx ravinder-devkit-cli --help
 npx ravinder-devkit-cli create fullstack my-app
 npx ravinder-devkit-cli create backend my-api

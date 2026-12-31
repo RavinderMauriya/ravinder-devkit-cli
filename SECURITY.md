@@ -2,11 +2,12 @@
 
 ## Supported Versions
 
-Ravinder DevKit (RDK) (`ravinder-devkit-cli`) is currently in `0.x` (`0.2.0`) development.
+Ravinder DevKit (RDK) (`ravinder-devkit-cli`) is currently maintained at stable `1.0.0` (`1.0.x`).
 
 | Version | Supported |
 |---|---|
-| `0.2.x` | Active development fixes |
+| `1.0.x` | Supported (active fixes) |
+| `< 1.0.0` (`0.1.x`, `0.2.x`) | Upgrade to `1.0.x` |
 
 ## Reporting a Vulnerability
 

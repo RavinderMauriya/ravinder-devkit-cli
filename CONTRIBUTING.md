@@ -2,7 +2,7 @@
 
 Thank you for your interest in contributing to **Ravinder DevKit (RDK)** (`ravinder-devkit-cli`).
 
-RDK is currently a `0.x` (`0.2.0`) CLI project focused on generating clean, readable Express 5 backend, React + Vite frontend, and full-stack (`client/` + `server/`) boilerplates.
+RDK (`v1.0.0`) is a CLI project focused on generating clean, readable Express 5 backend, React + Vite frontend, and full-stack (`client/` + `server/`) boilerplates.
 
 ## Guiding Principles
 

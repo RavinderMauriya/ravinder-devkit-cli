@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-31
+
 ### Added
+- Stable `1.0.0` release consolidating the Express 5 backend (MVC and Modular), React 19 + Vite 8 frontend (MVC and Modular with optional Tailwind CSS v4, Redux Toolkit, React Router, and Axios), and full-stack (`rdk create fullstack`) generators.
 - Express 5 Mongoose + TypeScript (`NodeNext`, strict `tsconfig.json`) templates across both MVC (`19` files) and Modular (`14` files) architectures, with `build` (`tsc`), `start` (`node dist/index.js`), and `dev` (`tsx watch src/index.ts`) scripts and built-in Mongoose TypeScript types (no `@types/mongoose`).
 - Full-stack (`rdk create fullstack`) support for Mongoose + TypeScript `server/` packages (`--backend-language typescript --orm mongoose`) with conditional `cors` (`2.8.6`) and `@types/cors` (`2.8.19`) configuration.
 
 ### Changed
+- Promoted package metadata and documentation (`package.json`, `README.md`, `RELEASE.md`, `CONTRIBUTING.md`, `SECURITY.md`) from `0.2.0` (`0.x`) to stable `1.0.0`.
 - Replaced `execFile` buffering in `installDependencies()` with `spawn`-based live `stdout`/`stderr` streaming, preserving Windows `npm_execpath` and constant `cmd.exe` (`npm install`) handling, setting non-TTY `stdin` to `"ignore"`, and removing the `1 MiB` output buffer ceiling.
 - Updated backend and fullstack CLI validation, interactive prompts, and help output to allow Mongoose with backend TypeScript when `--orm mongoose` is explicitly chosen, while preserving existing TypeScript + Prisma defaults when `--orm` is omitted.
 

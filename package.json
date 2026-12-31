@@ -1,6 +1,6 @@
 {
   "name": "ravinder-devkit-cli",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "Ravinder DevKit (RDK) - Express backend, React + Vite frontend, and full-stack boilerplate generator CLI",
   "type": "module",
   "license": "Apache-2.0",
@@ -31,7 +31,7 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "test": "node --test tests"
+    "test": "node --test tests/*.test.js"
   },
   "keywords": [
     "cli",
